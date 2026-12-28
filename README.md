@@ -1,6 +1,66 @@
-Deprecated. Use Rayfield.
-https://docs.sirius.menu/rayfield
-https://github.com/SiriusSoftwareLtd/Rayfield
+# Orion Classic Mobile
 
-![Thread](https://user-images.githubusercontent.com/77512805/164973978-31f19af4-528a-4af0-9ba8-21bc22e668ef.png)
+The original dark-gray Orion interface for Roblox, with touch and mouse controls, independent windows, a collapsible sidebar and interactive 3D previews.
 
+[**Raw source**](https://raw.githubusercontent.com/alfhans988/Orion/classic-mobile/source) · [Quick start](#quick-start) · [Controls](docs/Controls.md) · [API reference](Documentation.md) · [Icon list](docs/Icons.md) · [Troubleshooting](docs/Troubleshooting.md)
+
+## Quick start
+
+**Already using Orion?** Point your [existing loader](Documentation.md#updating-an-existing-script) to the source URL ending in `/classic-mobile/source`. To try the example, start a fresh script with your loader line. Copy the code below from `local Window` through `OrionLib:Init()`.
+
+**Starting in Studio?** Create a **ModuleScript** named `Orion` in **StarterPlayer → StarterPlayerScripts**. Paste the [raw source](https://raw.githubusercontent.com/alfhans988/Orion/classic-mobile/source) into it. Add a **LocalScript** beside it and paste this code.
+
+```luau
+local OrionLib = require(script.Parent:WaitForChild("Orion"))
+
+local Window = OrionLib:MakeWindow({
+    Name = "Orion",
+    IntroEnabled = false,
+    SaveConfig = false
+})
+
+local Tab = Window:MakeTab({Name = "Home", Icon = "lucide-home"})
+local Status = Tab:AddLabel("Alerts off")
+Tab:AddToggle({
+    Name = "Alerts",
+    Default = false,
+    Callback = function(enabled)
+        Status:Set(enabled and "Alerts on" or "Alerts off")
+    end
+})
+
+OrionLib:Init()
+```
+
+Run the client script. In Studio, press **Play**. Tap **Alerts** on the Home tab. The label should change from **Alerts off** to **Alerts on**.
+
+## Try these next
+
+| To do this | Start here |
+| --- | --- |
+| See your 3D avatar | Tap the [profile picture](Documentation.md#profile-avatar) in the bottom-left corner. Drag to rotate, then pinch or scroll to zoom. |
+| Find a control | Open [search](Documentation.md#universal-search) with the magnifying glass or **Ctrl + K**. Search for `Alerts` and select the toggle result to locate it without changing it. |
+| Make more room | Tap the [sidebar button](Documentation.md#collapsible-sidebar) in the top-left corner. Hold or hover over an icon to read its name. |
+| Open another window | Add a [second window](Documentation.md#multiple-windows) with a different name. The overlapping squares appear beside search once you have two windows. Tap them to switch windows. |
+| Preview a model | Start with a [3D viewport](Documentation.md#3d-viewports) on a tab or inside a section. |
+| Choose an icon | Browse the [818 bundled icon names](docs/Icons.md). Both `home` and `lucide-home` work. |
+
+## Repository guide
+
+| File | Purpose |
+| --- | --- |
+| [source](source) | The library. Load it once per client and keep the returned handle. |
+| [Documentation.md](Documentation.md) | Setup, component examples, options, methods and callbacks. |
+| [Controls](docs/Controls.md) | Phone, tablet, mouse and keyboard instructions. |
+| [Icon list](docs/Icons.md) | All 818 names, grouped alphabetically for quick lookup. |
+| [Troubleshooting](docs/Troubleshooting.md) | Fix startup, navigation, saving and preview problems. |
+| [Change history](CHANGELOG.md) | Feature changes with links to the commits that introduced them. |
+| [Contributing](CONTRIBUTING.md) | Branch selection and a checklist for testing changes. |
+
+The root file named `test` is a separate legacy script. You only need `source` to use the library.
+
+## Runtime notes
+
+Keep `SaveConfig = false` in a standard LocalScript. [Flags](Documentation.md#how-flags-work) still work in memory. The [HTTP-enabled loader](Documentation.md#updating-an-existing-script) can fetch the latest icon list and load [optional analytics](Documentation.md#usage-analytics). Native clients have a bundled icon list.
+
+This branch builds on [Orion](https://github.com/jensonhirst/Orion) and uses the [Fluent icon catalog](https://github.com/dawid-scripts/Fluent/blob/master/src/Icons.lua).
