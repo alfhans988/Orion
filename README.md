@@ -63,4 +63,10 @@ The root file named `test` is a separate legacy script. You only need `source` t
 
 Keep `SaveConfig = false` in a standard LocalScript. [Flags](Documentation.md#how-flags-work) still work in memory. The [HTTP-enabled loader](Documentation.md#updating-an-existing-script) can fetch the latest icon list and load [optional analytics](Documentation.md#usage-analytics). Native clients have a bundled icon list.
 
-This branch builds on [Orion](https://github.com/jensonhirst/Orion) and uses the [Fluent icon catalog](https://github.com/dawid-scripts/Fluent/blob/master/src/Icons.lua).
+Orion uses the [Fluent icon catalog](https://github.com/dawid-scripts/Fluent/blob/master/src/Icons.lua).
+
+## Contributors
+
+[@jensonhirst](https://github.com/jensonhirst) contributed fixes for profile pictures, sliders, dropdowns and window minimization in [upstream Orion](https://github.com/jensonhirst/Orion).
+
+[View @jensonhirst’s commits](https://github.com/alfhans988/Orion/commits/classic-mobile/?author=jensonhirst) · [All contributors](https://github.com/alfhans988/Orion/graphs/contributors)
