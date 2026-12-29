@@ -23,6 +23,16 @@ Tap or click the window you want to use. Search and keyboard shortcuts follow th
 
 The switcher appears when the script has created at least two windows. Tap a [preview](../Documentation.md#window-previews-and-snapping) to return to that window. Snap to the top and bottom on a tall phone or the left and right on a wide screen. A window fills the available area when a half would be too small.
 
+## Dynamic Island
+
+When a script enables the [Island](Island.md), its pill appears at the top center. Tap or click the pill to run its action. On a window pill, this hides an open window or restores a hidden or minimized one.
+
+- **Hold for controls.** Keep your finger or left mouse button still for 0.4 seconds by default. Slide away before the hold completes to cancel.
+- **Switch activities.** Tap the smaller bubble on the right. Repeated taps cycle through the queue.
+- **Collapse the panel.** Use the up arrow, tap outside if enabled or press **Esc**. Scroll inside a tall panel to reach additional actions.
+
+Scripts can customize these gestures. Try them in the [ten examples](Island.md#run-the-demo).
+
 ## Find a control
 
 1. Tap the magnifying glass or press **Ctrl + K**.
