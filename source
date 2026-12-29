@@ -1710,7 +1710,7 @@ end
 
 -- Sibling ordering keeps each window's search panel, page effects and
 -- tooltip together. Only the affected portion of the stack changes on focus.
-local Switcher, WindowList, ReopenButton, LastHidden
+local Switcher, WindowList, SwitcherTween, ReopenButton, LastHidden
 local function LayerWindow(Record, Index)
 	Record.Z = Index
 	Record.Frame.ZIndex = Index
@@ -1719,6 +1719,10 @@ end
 
 local function HideSwitcher()
 	if not Switcher or not Switcher.Visible then return end
+	if SwitcherTween then
+		SwitcherTween:Cancel()
+		SwitcherTween = nil
+	end
 	ScrollMotion.Stop(WindowList)
 	Switcher.Visible = false
 end
@@ -2537,14 +2541,16 @@ local function ShowSwitcher(Owner, Button)
 			Name = "Dismiss", Parent = Switcher, Active = true, Size = UDim2.fromScale(1, 1)
 		})
 		AddConnection(ClickSignal(Dismiss), HideSwitcher)
-		local Menu = SetChildren(SetProps(MakeElement("RoundFrame", Theme.Second, 0, 7), {
-			Name = "Menu", Parent = Switcher, Active = true, ZIndex = 2
-		}), {MakeElement("Stroke", Theme.Stroke)})
+		local Menu = Create("CanvasGroup", {
+			Name = "Menu", Parent = Switcher, Active = true, ZIndex = 2,
+			BackgroundColor3 = Theme.Second, BorderSizePixel = 0, GroupTransparency = 1
+		}, {MakeElement("Corner", 0, 7), MakeElement("Stroke", Theme.Stroke)})
 		WindowList = SetChildren(SetProps(MakeElement("ScrollFrame", Theme.Divider, 4), {
 			Name = "WindowList", Parent = Menu, Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10)
 		}), {MakeElement("List")})
 		ScrollMotion.Attach(WindowList)
 		AddConnection(Orion:GetPropertyChangedSignal("AbsoluteSize"), HideSwitcher)
+		AddConnection(Switcher.Destroying, HideSwitcher)
 	end
 	local Area, Count = Orion.AbsoluteSize, 0
 	local Selected = 0
@@ -2576,12 +2582,24 @@ local function ShowSwitcher(Owner, Button)
 	local At = Button.AbsolutePosition - Orion.AbsolutePosition
 	local X = math.clamp(At.X + Button.AbsoluteSize.X - Width, 8, math.max(8, Area.X - Width - 8))
 	local Y = math.clamp(At.Y + Button.AbsoluteSize.Y + 3, 8, math.max(8, Area.Y - Height - 8))
-	Switcher.Menu.Position = UDim2.fromOffset(X, Y)
-	Switcher.Menu.Size = UDim2.fromOffset(Width, Height)
+	-- Slide from the button's side without resizing the scroll area during the tween.
+	local Menu = Switcher.Menu
+	local Offset = math.clamp(At.Y + Button.AbsoluteSize.Y / 2 - (Y + Height / 2), -8, 8)
+	Menu.Position = UDim2.fromOffset(X, math.clamp(Y + Offset, 0, math.max(0, Area.Y - Height)))
+	Menu.Size = UDim2.fromOffset(Width, Height)
+	Menu.GroupTransparency = 1
 	WindowList.CanvasSize = UDim2.fromOffset(0, Count * 42)
 	Switcher.ZIndex = #Windows.Stack + 3
 	Switcher.Visible = true
 	ScrollMotion.Set(WindowList, math.clamp(Selected * 42 - (Height - 52) / 2, 0, math.max(0, Count * 42 - Height + 10)))
+	local Opening = TweenService:Create(Menu, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+		Position = UDim2.fromOffset(X, Y), GroupTransparency = 0
+	})
+	SwitcherTween = Opening
+	Opening.Completed:Once(function()
+		if SwitcherTween == Opening then SwitcherTween = nil end
+	end)
+	Opening:Play()
 end
 
 AddConnection(UserInputService.InputBegan, function(Input, Processed)
@@ -4892,7 +4910,8 @@ do
 		local Gain = C.RotationSensitivity * (self.TouchMode and C.TouchSensitivity * C.TouchRotationSpeed or C.MouseSensitivity)
 		local X, Y = C.InvertX, C.InvertY
 		if self.TouchMode then X, Y = X ~= C.InvertTouchX, Y ~= C.InvertTouchY end
-		local Delta = Vector3.new(DX * (X and 1 or -1), DY * (Y and -1 or 1), 0) * Gain
+		-- Screen Y increases downward. Orbit opposite the drag so the model follows it.
+		local Delta = Vector3.new(DX * (X and 1 or -1), DY * (Y and 1 or -1), 0) * Gain
 		local Now = os.clock()
 		local Dt = math.clamp(Now - self.LastMove, 1 / 240, 0.12)
 		self.LastMove = Now

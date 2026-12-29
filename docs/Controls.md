@@ -44,7 +44,7 @@ Open the profile to inspect your in-game avatar. The same gestures work on [3D v
 
 | Action | Touch | Mouse and keyboard |
 | --- | --- | --- |
-| Rotate | Drag one finger. | Drag with the left button. |
+| Rotate | Drag one finger. The model follows your finger up and down. | Hold the left button and drag. The model follows the pointer up and down. |
 | Zoom | Pinch or spread two fingers. | Scroll the wheel over the model. |
 | Pan | Move two fingers together. | Drag with the right or middle button. |
 | Reset | Double-tap. | Double-click. |
