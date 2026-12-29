@@ -516,6 +516,7 @@ end)
 
 -- A window owns its active gesture, including when a finger leaves the
 -- control. Changing a different window must not cancel that gesture.
+local Widgets = {Colors = {}}
 local Viewports = {All = {}, Moving = {}, Wheel = {}}
 local GestureRoots, Gestures, Pointers = {}, {}, {}
 local MouseButton = Enum.UserInputType.MouseButton1
@@ -547,7 +548,8 @@ AddConnection(UserInputService.InputEnded, function(Input)
 	if Gesture then Gesture.Release(Input.UserInputState == Enum.UserInputState.Cancel) end
 end)
 
-local function AddDragInput(Object, Began, Moved, Ended, TouchOnly)
+local function AddDragInput(Object, Began, Moved, Ended, TouchOnly, Connect)
+	Connect = Connect or AddConnection
 	local Held, StateChanged, Owner, Key
 	Object.Active = true
 
@@ -562,8 +564,8 @@ local function AddDragInput(Object, Began, Moved, Ended, TouchOnly)
 		if Ended then Ended(Input, Cancelled) end
 	end
 
-	AddConnection(Object.InputBegan, function(Input)
-		if Viewports.Modal then return end
+	Connect(Object.InputBegan, function(Input)
+		if Viewports.Modal or Widgets.Modal then return end
 		if Input.UserInputType ~= Touch and (TouchOnly or Input.UserInputType ~= MouseButton) then return end
 		local Pointer = Input.UserInputType == Touch and Input or MouseButton
 		if Pointers[Pointer] then return end
@@ -664,6 +666,7 @@ local function SetTheme()
 		end    
 	end
 	for V in pairs(Viewports.All) do V:ApplyTheme() end
+	Widgets.ApplyTheme()
 	Tags.ApplyTheme()
 end
 
@@ -1309,6 +1312,12 @@ end
 -- Per-window search. Keep only labels and author-supplied keywords in the
 -- index. Never inspect a textbox's contents or run a control's callback.
 local SearchAliases = {
+	MultiDropdown = "multi select multiselect dropdown choices checklist",
+	RangeSlider = "dual handle range slider interval minimum maximum",
+	Graph = "interactive chart plot data points line bar",
+	CircularProgress = "circle progress ring percentage gauge",
+	Dialog = "confirmation prompt confirm cancel",
+	Carousel = "image slideshow gallery pictures",
 	Viewport = "3d viewer model preview mesh camera orbit",
 	Tab = "page", Section = "group category", Button = "action click",
 	Toggle = "switch checkbox", Slider = "range", Dropdown = "drop down list select",
@@ -1459,6 +1468,18 @@ local function SearchIcon(Parent, Kind, Color)
 	if Kind == "Search" then
 		Part(2, 2, 12, 12, true, 8)
 		Part(12, 14, 8, 2, false, 1, 45)
+	elseif Kind == "MultiDropdown" then
+		for Y = 4, 16, 6 do Part(1, Y, 4, 3, true, 1) Part(8, Y, 10, 2) end
+	elseif Kind == "RangeSlider" then
+		Part(1, 9, 18, 2) Part(3, 6, 4, 8, false, 2) Part(13, 6, 4, 8, false, 2)
+	elseif Kind == "Graph" then
+		Part(2, 10, 4, 8) Part(8, 3, 4, 15) Part(14, 7, 4, 11)
+	elseif Kind == "CircularProgress" then
+		Part(2, 2, 16, 16, true, 8) Part(9, 5, 2, 6) Part(9, 9, 5, 2)
+	elseif Kind == "Dialog" then
+		Part(1, 3, 18, 14, true, 2) Part(4, 7, 12, 2) Part(10, 12, 6, 2)
+	elseif Kind == "Carousel" then
+		Part(4, 4, 12, 12, true, 2) Part(0, 7, 2, 6) Part(18, 7, 2, 6)
 	elseif Kind == "Viewport" then
 		Part(2, 2, 12, 12, true, 2)
 		Part(6, 6, 12, 12, true, 2)
@@ -1718,6 +1739,91 @@ local function LayerWindow(Record, Index)
 	if Record.Surface then Record.Surface.ZIndex = Index end
 end
 
+-- Static visual copies of the visible window chrome and current page. Never
+-- clone input fields, scripts, cameras or models into the window picker.
+local Previews = {Rows = {}, Shown = {}, Height = 64}
+do
+	local function Snapshot(Record)
+		local Window, Row = Record.Frame, Record.Row
+		local W, H = math.max(1, Record.LayoutWidth), math.max(1, Record.LayoutHeight)
+		local Scale = math.min(80 / W, 50 / H)
+		local Host = SetProps(MakeElement("TFrame"), {
+			Name = "WindowPreview", Parent = Row, Size = UDim2.fromOffset(82, 52),
+			Position = UDim2.fromOffset(-89, -6), ClipsDescendants = true
+		})
+		local Mini = SetChildren(SetProps(MakeElement("RoundFrame", Window.BackgroundColor3, 0, 10), {
+			Parent = Host, Name = "Snapshot", Size = UDim2.fromOffset(W, H),
+			Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), ClipsDescendants = true
+		}), {Create("UIScale", {Scale = Scale}), MakeElement("Stroke", OrionLib.Themes[OrionLib.SelectedTheme].Stroke, 1 / Scale)})
+		local Budget = 100
+		local function Copy(Source, Parent, Left, Top, Right, Bottom)
+			local Origin = Source.AbsolutePosition
+			for _, Child in ipairs(Source:GetChildren()) do
+				if Budget <= 0 then return end
+				local Kind = Child.ClassName
+				local Text = Kind == "TextLabel" or Kind == "TextButton"
+				local Image = Kind == "ImageLabel" or Kind == "ImageButton"
+				local Box = Kind == "Frame" or Kind == "CanvasGroup" or Kind == "ScrollingFrame"
+				local Body = Source == Window and (Child.Name == "ContentViewport" or Child.Name == "Sidebar")
+				if (Text or Image or Box or Kind == "ViewportFrame") and (Child.Visible or Body) then
+					local P, S = Child.AbsolutePosition, Child.AbsoluteSize
+					local L, T = math.max(Left, P.X), math.max(Top, P.Y)
+					local R, B = math.min(Right, P.X + S.X), math.min(Bottom, P.Y + S.Y)
+					if R > L and B > T then
+						Budget = Budget - 1
+						local Model = Kind == "ViewportFrame"
+						local Visual = Create(Text and "TextLabel" or (Image or Model) and "ImageLabel" or "Frame", {
+							Name = Child.Name, Parent = Parent, Active = false, BorderSizePixel = 0,
+							Position = UDim2.fromOffset(P.X - Origin.X, P.Y - Origin.Y),
+							Size = UDim2.fromOffset(S.X, S.Y), Rotation = Child.Rotation, ZIndex = Child.ZIndex,
+							BackgroundTransparency = Child.BackgroundTransparency, BackgroundColor3 = Child.BackgroundColor3,
+							ClipsDescendants = Child.ClipsDescendants or Kind == "ScrollingFrame"
+						})
+						if Text then
+							Visual.Text, Visual.Font, Visual.TextSize = Child.Text, Child.Font, Child.TextSize
+							Visual.RichText, Visual.TextWrapped = Child.RichText, Child.TextWrapped
+							Visual.TextColor3, Visual.TextTransparency = Child.TextColor3, Child.TextTransparency
+							Visual.TextXAlignment, Visual.TextYAlignment = Child.TextXAlignment, Child.TextYAlignment
+							Visual.TextTruncate = Enum.TextTruncate.AtEnd
+						elseif Image then
+							Visual.Image, Visual.ScaleType = Child.Image, Child.ScaleType
+							Visual.ImageTransparency, Visual.ImageColor3 = Child.ImageTransparency, Child.ImageColor3
+						elseif Model then
+							Visual.Image, Visual.ScaleType = Icons.box, Enum.ScaleType.Fit
+						end
+						local Corner = Child:FindFirstChildOfClass("UICorner")
+						if Corner then Create("UICorner", {Parent = Visual, CornerRadius = Corner.CornerRadius}) end
+						if not Model then Copy(Child, Visual, L, T, R, B) end
+					end
+				end
+			end
+		end
+		local P = Window.AbsolutePosition
+		Copy(Window, Mini, P.X, P.Y, P.X + W, P.Y + H)
+		return Host
+	end
+	function Previews.Clear()
+		for _, Item in pairs(Previews.Shown) do Item:Destroy() end
+		table.clear(Previews.Shown)
+		table.clear(Previews.Rows)
+		Previews.First = nil
+	end
+	function Previews.Refresh()
+		if not Switcher.Visible or SwitcherClosing then return end
+		local Y = WindowList.CanvasPosition.Y
+		local First = math.max(1, 1 + math.floor(Y / Previews.Height))
+		if Previews.First == First then return end
+		Previews.First = First
+		local Last = math.min(#Previews.Rows, First + math.ceil(Switcher.Menu.Size.Y.Offset / Previews.Height) + 1)
+		for I, Item in pairs(Previews.Shown) do
+			if I < First or I > Last then Item:Destroy() Previews.Shown[I] = nil end
+		end
+		for I = First, Last do
+			if not Previews.Shown[I] then Previews.Shown[I] = Snapshot(Previews.Rows[I]) end
+		end
+	end
+end
+
 local function CancelSwitcherTween()
 	local Previous = SwitcherTween
 	SwitcherTween = nil
@@ -1736,7 +1842,10 @@ local function AnimateSwitcher(Opening, Destination)
 	Motion.Completed:Once(function(State)
 		if SwitcherTween ~= Motion then return end
 		SwitcherTween = nil
-		if not Opening and State == Enum.PlaybackState.Completed then Switcher.Visible = false end
+		if not Opening and State == Enum.PlaybackState.Completed then
+			Switcher.Visible = false
+			Previews.Clear()
+		end
 		SwitcherClosing = false
 	end)
 	Motion:Play()
@@ -1755,10 +1864,12 @@ local function ResetSwitcher()
 	CancelSwitcherTween()
 	ScrollMotion.Stop(WindowList)
 	SwitcherClosing = false
+	Previews.Clear()
 	Switcher.Visible = false
 end
 
 local function FocusWindow(Record)
+	if Widgets.Modal and Widgets.Modal.Record ~= Record then return end
 	if Viewports.Modal and Viewports.Modal.Record ~= Record then return end
 	if Record and (Record.Hidden or not Record.Ready) then return end
 	HideSwitcher()
@@ -1797,7 +1908,7 @@ local function FocusNext(Except, IncludeMinimized)
 end
 
 local function AcceptKeys(Record)
-	return not Viewports.Modal and Windows.Active == Record and Record.Ready and Record.Frame.Visible and not Record.Hidden and not Record.Minimized
+	return not Widgets.Modal and not Viewports.Modal and Windows.Active == Record and Record.Ready and Record.Frame.Visible and not Record.Hidden and not Record.Minimized
 		and not (Switcher and Switcher.Visible)
 end
 
@@ -2581,8 +2692,10 @@ local function ShowSwitcher(Owner, Button)
 		}), {MakeElement("List")})
 		ScrollMotion.Attach(WindowList)
 		AddConnection(Orion:GetPropertyChangedSignal("AbsoluteSize"), ResetSwitcher)
+		AddConnection(WindowList:GetPropertyChangedSignal("CanvasPosition"), Previews.Refresh)
 		AddConnection(Switcher.Destroying, ResetSwitcher)
 	end
+	Previews.Clear()
 	local Area, Count = Orion.AbsoluteSize, 0
 	local Selected = 0
 	for _, Record in ipairs(Windows.Stack) do
@@ -2590,11 +2703,16 @@ local function ShowSwitcher(Owner, Button)
 			if not Record.Row then
 				local Target = Record
 				local Row = SetProps(MakeElement("Button"), {
-					Parent = WindowList, Name = "WindowRow", Size = UDim2.new(1, -5, 0, 42),
+					Parent = WindowList, Name = "WindowRow", Size = UDim2.new(1, -5, 0, Previews.Height),
 					LayoutOrder = Record.Index, TextSize = 14, TextColor3 = Theme.Text, BackgroundColor3 = Theme.Stroke,
 					TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
 				})
-				SetChildren(Row, {MakeElement("Padding", 0, 9, 9, 0), MakeElement("Corner", 0, 5)})
+				Row.TextYAlignment = Enum.TextYAlignment.Top
+				SetChildren(Row, {MakeElement("Padding", 0, 96, 8, 12), MakeElement("Corner", 0, 5)})
+				SetProps(MakeElement("Label", "", 12), {
+					Name = "Page", Parent = Row, Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, 22),
+					TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = Theme.TextDark, RichText = false
+				})
 				AddConnection(ClickSignal(Row), function()
 					if Switcher.Visible and not SwitcherClosing then Target.Handle:Restore() end
 				end)
@@ -2603,15 +2721,22 @@ local function ShowSwitcher(Owner, Button)
 			local Row = Record.Row
 			local Label = PlainText(Record.Name)
 			if Record.Handle.Id ~= Record.Name then Label = Label .. " (" .. Record.Handle.Id .. ")" end
-			Row.Text = (Record.Hidden and "Closed  ·  " or Record.Minimized and "Minimized  ·  " or "") .. Label
+			Row.Text = Label
+			local PageName = Record.Frame.TopBar.PageTitle.Text
+			Row.Page.Text = (Record.Hidden and "Closed  ·  " or Record.Minimized and "Minimized  ·  " or "")
+				.. (PageName ~= "" and PageName or "Window")
+			Row.TextColor3, Row.Page.TextColor3, Row.BackgroundColor3 = Theme.Text, Theme.TextDark, Theme.Stroke
+			table.insert(Previews.Rows, Record)
 			Row.BackgroundTransparency = Record == Owner and 0.35 or 1
 			Row.Font = Record == Owner and Enum.Font.GothamBold or Enum.Font.GothamSemibold
 			if Record.Index < Owner.Index then Selected = Selected + 1 end
 			Count = Count + 1
 		end
 	end
-	local Width = math.max(1, math.min(252, Area.X - 16))
-	local Height = math.max(1, math.min(Count * 42 + 10, Area.Y - 16, 304))
+	table.sort(Previews.Rows, function(A, B) return A.Index < B.Index end)
+	local RowHeight = Previews.Height
+	local Width = math.max(1, math.min(326, Area.X - 16))
+	local Height = math.max(1, math.min(Count * RowHeight + 10, Area.Y - 16, 330))
 	local At = Button.AbsolutePosition - Orion.AbsolutePosition
 	local X = math.clamp(At.X + Button.AbsoluteSize.X - Width, 8, math.max(8, Area.X - Width - 8))
 	local Y = math.clamp(At.Y + Button.AbsoluteSize.Y + 3, 8, math.max(8, Area.Y - Height - 8))
@@ -2626,15 +2751,21 @@ local function ShowSwitcher(Owner, Button)
 	end
 	Menu.Size = UDim2.fromOffset(Width, Height)
 	WindowList.ScrollingEnabled = true
-	WindowList.CanvasSize = UDim2.fromOffset(0, Count * 42)
+	WindowList.CanvasSize = UDim2.fromOffset(0, Count * RowHeight)
 	Switcher.ZIndex = #Windows.Stack + 3
 	Switcher.Visible = true
-	ScrollMotion.Set(WindowList, math.clamp(Selected * 42 - (Height - 52) / 2, 0, math.max(0, Count * 42 - Height + 10)))
+	ScrollMotion.Set(WindowList, math.clamp(Selected * RowHeight - (Height - RowHeight - 10) / 2,
+		0, math.max(0, Count * RowHeight - Height + 10)))
 	AnimateSwitcher(true, UDim2.fromOffset(X, Y))
+	Previews.Refresh()
 end
 
 AddConnection(UserInputService.InputBegan, function(Input, Processed)
 	local Kind = Input.UserInputType
+	if Widgets.Modal then
+		if Input.KeyCode == Enum.KeyCode.Escape then Widgets.Modal:Cancel() end
+		return
+	end
 	if Viewports.Modal then
 		if Input.KeyCode == Enum.KeyCode.Escape then Viewports.Modal:ExitFullscreen() end
 		return
@@ -3530,6 +3661,7 @@ local function WindowMotion(Record)
 		local Size = UDim2.fromOffset(Rect.W, Rect.H)
 		local At = UDim2.fromOffset(Rect.X, Rect.Y)
 		Window.Size = Size
+		if Record.Sizing then Record.Sidebar.Fit(Rect.W, Rect.H) end
 		if (Motion and From.Fade ~= Goal.Fade) or Record.Surface then
 			if not Record.Surface then
 				Record.Surface = Create("CanvasGroup", {
@@ -3559,6 +3691,7 @@ local function WindowMotion(Record)
 			Record.Surface = nil
 		end
 		Draw(Goal)
+		Record.Sizing = false
 		Record.ShowBody(not Record.Minimized)
 		if Record.Views then
 			for V in pairs(Record.Views) do V:WindowChanged() end
@@ -3689,16 +3822,83 @@ local function ManageWindow(Record, Config, Title, Drag, Sidebar, Line, Viewport
 		end
 		return {X = Left, Y = math.floor(Top), W = W, H = H}
 	end
-	local function Fit()
+	-- A snap describes a screen edge, so it survives rotation and safe-area changes.
+	local Edge, Previous, Candidate, Hint
+	local function Tile(Side)
 		local Area = Orion.AbsoluteSize
-		Width = math.max(1, math.min(Area.X - 16, RequestedW))
-		Height = math.max(1, math.min(Area.Y - 16, RequestedH))
-		if not Record.Placed then
-			X, Y = (Area.X - Width) / 2 + Shift, (Area.Y - Height) / 2 + Shift
+		local W, H = math.max(1, Area.X - 16), math.max(1, Area.Y - 16)
+		local Left, Top = 8, 8
+		if (Side == "Left" or Side == "Right") and W >= 608 then
+			W = math.floor((W - 8) / 2)
+			if Side == "Right" then Left = Area.X - W - 8 end
+		elseif (Side == "Top" or Side == "Bottom") and H >= 388 then
+			H = math.floor((H - 8) / 2)
+			if Side == "Bottom" then Top = Area.Y - H - 8 end
+		end
+		return Left, Top, W, H
+	end
+	local function NearEdge(Input)
+		if Config.WindowSnapping == false or Record.Minimized then return end
+		local P, Size = Input.Position, Orion.AbsoluteSize
+		local PX, PY = P.X - Orion.AbsolutePosition.X, P.Y - Orion.AbsolutePosition.Y
+		local Range = Input.UserInputType == Touch and 26 or 16
+		if PX < -Range or PX > Size.X + Range or PY < -Range or PY > Size.Y + Range then return end
+		local DX, DY = math.min(PX, Size.X - PX), math.min(PY, Size.Y - PY)
+		if DX <= Range and (DY > Range or (Size.X >= 624 and (DX <= DY or Size.Y < 404))) then
+			return PX < Size.X / 2 and "Left" or "Right"
+		end
+		if DY <= Range then return PY < Size.Y / 2 and "Top" or "Bottom" end
+	end
+	local function ShowTarget(Side)
+		if Side == Candidate then return end
+		Candidate = Side
+		if Hint then Hint:Destroy() Hint = nil end
+		if not Side then return end
+		local L, T, W, H = Tile(Side)
+		local Ink = OrionLib.Themes[OrionLib.SelectedTheme].Text
+		Hint = SetChildren(SetProps(MakeElement("RoundFrame", Ink, 0, 10), {
+			Name = "SnapPreview", Parent = Orion, Active = false, ZIndex = #Windows.Stack + 2,
+			Position = UDim2.fromOffset(L, T), Size = UDim2.fromOffset(W, H), BackgroundTransparency = 1
+		}), {MakeElement("Stroke", Ink, 1.5)})
+		TweenService:Create(Hint, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {BackgroundTransparency = 0.87}):Play()
+	end
+	local function Fit(Animate)
+		local Area = Orion.AbsoluteSize
+		if Edge then
+			X, Y, Width, Height = Tile(Edge)
+		else
+			Width = math.max(1, math.min(Area.X - 16, RequestedW))
+			Height = math.max(1, math.min(Area.Y - 16, RequestedH))
+			if not Record.Placed then
+				X, Y = (Area.X - Width) / 2 + Shift, (Area.Y - Height) / 2 + Shift
+			end
 		end
 		SearchTop = nil
-		Rail.Fit(Width, Height)
-		Record.Move(Target(), false)
+		Record.LayoutWidth, Record.LayoutHeight = Width, Height
+		Record.Sizing = Animate == true and not Record.Minimized and not Record.Hidden
+		if not Record.Sizing then Rail.Fit(Width, Height) end
+		Record.Move(Target(), Record.Sizing)
+	end
+	local function Dock(Side, Free)
+		if not Edge then Previous = Free or {X, Y, Record.Placed} end
+		Edge = Side
+		Fit(true)
+	end
+	function Handle:Snap(Side)
+		if Config.WindowSnapping == false or not Record.Ready or Record.Minimized or Record.Hidden then return false end
+		if Side ~= "Left" and Side ~= "Right" and Side ~= "Top" and Side ~= "Bottom" and Side ~= "Full" then return false end
+		EndTouch(Window)
+		Dock(Side)
+		return true
+	end
+	function Handle:GetSnap() return Edge end
+	function Handle:Unsnap()
+		if not Edge then return false end
+		EndTouch(Window)
+		X, Y, Record.Placed = Previous[1], Previous[2], Previous[3]
+		Edge, Previous = nil, nil
+		Fit(true)
+		return true
 	end
 	local function PlaceMobile()
 		if not Record.Ready or Record.Hidden or Record.Minimized or Windows.Active ~= Record then return end
@@ -3726,20 +3926,35 @@ local function ManageWindow(Record, Config, Title, Drag, Sidebar, Line, Viewport
 		Rail.HideTip()
 		return Window.Position.X.Offset, Window.Position.Y.Offset
 	end
-	local Start, OriginX, OriginY, StartW, StartH
+	local Start, OriginX, OriginY, StartW, StartH, Free
 	AddDragInput(Drag, function(Input)
 		OriginX, OriginY = Begin()
+		Free = Previous or {X, Y, Record.Placed}
 		Start = Input.Position
 	end, function(Input)
 		if Record.Hidden then return false end
 		local Field = UserInputService:GetFocusedTextBox()
 		if Field and Field:IsDescendantOf(Window) then return end
 		local Delta = Input.Position - Start
+		if Edge then
+			if math.abs(Delta.X) + math.abs(Delta.Y) < 6 then return end
+			-- Keep the grabbed part of the title under the pointer as the window detaches.
+			local Anchor = math.clamp((Start.X - Window.AbsolutePosition.X) / math.max(1, Window.AbsoluteSize.X), 0, 1)
+			Edge, Previous, Record.Placed = nil, nil, true
+			Fit()
+			OriginX = Start.X - Orion.AbsolutePosition.X - Anchor * Window.AbsoluteSize.X
+		end
 		X, Y, Record.Placed = OriginX + Delta.X, OriginY + Delta.Y, true
 		local Rect = Target()
 		X, Y = Rect.X, Rect.Y
 		Window.Position = UDim2.fromOffset(X, Y)
 		Record.SyncPosition(X, Y)
+		if math.abs(Delta.X) + math.abs(Delta.Y) >= 6 then ShowTarget(NearEdge(Input)) else ShowTarget(nil) end
+	end, function(_, Cancelled)
+		local Side = Candidate
+		ShowTarget(nil)
+		if not Cancelled and Side and not Record.Hidden and not Record.Minimized then Dock(Side, Free) end
+		Free = nil
 	end)
 	AddDragInput(Grip, function(Input)
 		X, Y = Begin()
@@ -3750,6 +3965,7 @@ local function ManageWindow(Record, Config, Title, Drag, Sidebar, Line, Viewport
 		local Delta = Input.Position - Start
 		local Area = Orion.AbsoluteSize
 		local MaxW, MaxH = math.max(1, Area.X - X - 8), math.max(1, Area.Y - Y - 8)
+		Edge, Previous = nil, nil
 		RequestedW = math.clamp(StartW + Delta.X, math.min(300, MaxW), MaxW)
 		RequestedH = math.clamp(StartH + Delta.Y, math.min(190, MaxH), MaxH)
 		Record.Placed = true
@@ -3757,6 +3973,7 @@ local function ManageWindow(Record, Config, Title, Drag, Sidebar, Line, Viewport
 	end)
 
 	local function PauseInput()
+		if Widgets.Modal and Widgets.Modal.Record == Record then Widgets.Modal:DismissNow() end
 		Tags.Close(Record)
 		if Viewports.Modal and Viewports.Modal.Record == Record then Viewports.Modal:ExitFullscreen(true) end
 		EndTouch(Window)
@@ -3842,6 +4059,700 @@ local function ManageWindow(Record, Config, Title, Drag, Sidebar, Line, Viewport
 	LayerWindow(Record, Record.Index)
 	Fit()
 	return TouchEnabled and PlaceMobile or nil
+end
+
+-- Shared tab and section controls. Visual bindings and listeners belong to
+-- their instances, including temporary menu rows and confirmation controls.
+do
+	local function tint(Object, Color, Property)
+		Property = Property or ReturnProperty(Object)
+		if typeof(Color) == "Color3" then
+			if Widgets.Colors[Object] then Widgets.Colors[Object][Property] = nil end
+			Object[Property] = Color
+			return Object
+		end
+		local Bindings = Widgets.Colors[Object]
+		if not Bindings then
+			Bindings = {}
+			Widgets.Colors[Object] = Bindings
+			Object.Destroying:Once(function() Widgets.Colors[Object] = nil end)
+		end
+		Bindings[Property] = Color
+		Object[Property] = OrionLib.Themes[OrionLib.SelectedTheme][Color]
+		return Object
+	end
+	function Widgets.ApplyTheme()
+		local Palette = OrionLib.Themes[OrionLib.SelectedTheme]
+		for Object, Bindings in pairs(Widgets.Colors) do
+			for Property, Key in pairs(Bindings) do Object[Property] = Palette[Key] end
+		end
+	end
+	local function num(X, Default)
+		return type(X) == "number" and X == X and math.abs(X) < math.huge and X or Default
+	end
+	local function accent(C)
+		return typeof(C.Color) == "Color3" and C.Color or Color3.fromRGB(9, 149, 98)
+	end
+	local function call(Fn, ...)
+		if type(Fn) == "function" then
+			local OK, Message = pcall(Fn, ...)
+			if not OK then warn("Orion component callback failed", Message) end
+		end
+	end
+	local function listCopy(List)
+		local Out = {}
+		for I, Value in ipairs(List) do Out[I] = Value end
+		return Out
+	end
+	local function box(Parent, Name, Pos, Size, Color, Radius)
+		return tint(SetProps(MakeElement("RoundFrame", nil, 0, Radius or 5), {
+			Name = Name, Parent = Parent, Position = Pos, Size = Size
+		}), Color)
+	end
+	local function outline(Object)
+		tint(SetProps(MakeElement("Stroke"), {Parent = Object}), "Stroke")
+	end
+	local function label(Parent, Name, Text, Pos, Size, Color, FontSize)
+		return tint(SetProps(MakeElement("Label", Text, FontSize or 14), {
+			Name = Name, Parent = Parent, Position = Pos, Size = Size, RichText = false,
+			Font = Enum.Font.GothamSemibold, TextTruncate = Enum.TextTruncate.AtEnd
+		}), Color or "Text")
+	end
+	local function button(Parent, Name, Text, Pos, Size, Action)
+		local B = tint(SetProps(MakeElement("Button"), {
+			Name = Name, Parent = Parent, Position = Pos, Size = Size, Active = true,
+			Font = Enum.Font.GothamSemibold, Text = Text, TextSize = 14, TextTruncate = Enum.TextTruncate.AtEnd
+		}), "Text", "TextColor3")
+		ClickSignal(B):Connect(Action)
+		return B
+	end
+	local function pill(B, Color)
+		MakeElement("Corner", 0, 5).Parent = B
+		tint(B, Color or "Stroke", "BackgroundColor3")
+		B.BackgroundTransparency = 0.18
+		B.AutoButtonColor = true
+		return B
+	end
+	local function localConnect(Signal, Fn) return Signal:Connect(Fn) end
+	local function card(Context, C, Kind, Name, Height)
+		local R = Context.Record
+		local Frame = box(Context.Parent, Kind, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, Height), "Second")
+		outline(Frame)
+		local Title = label(Frame, "Title", tostring(C.Name or Name), UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 22), "Text", 15)
+		Title.Font = Enum.Font.GothamBold
+		local Entry = R.Search.Index(Kind, Frame, Title, Context.Location, nil, C)
+		local H = {Frame = Frame, Type = Kind, Title = Title, Save = C.Save == true}
+		function H:SetTitle(Text) if not self.Dead then Title.Text = tostring(Text) end end
+		function H:Get() return type(self.Value) == "table" and listCopy(self.Value) or self.Value end
+		function H:Destroy() if not self.Dead then Frame:Destroy() end end
+		Frame.Destroying:Once(function()
+			H.Dead = true
+			if H.Cleanup then H.Cleanup() end
+			Entry.Remove()
+			if C.Flag and R.Handle.Flags[C.Flag] == H then R.Handle.Flags[C.Flag] = nil end
+			if C.Flag and OrionLib.Flags[C.Flag] == H then OrionLib.Flags[C.Flag] = nil end
+		end)
+		return H
+	end
+	local function register(Context, C, H)
+		if C.Flag then RegisterFlag(Context.Record, C.Flag, H) end
+		return H
+	end
+	local function changed(Context, C, H, ...)
+		if H.Save and Context.Record.Save and C.Flag then SaveCfg(Context.Record) end
+		call(C.Callback, ...)
+	end
+
+	-- Share the existing per-window pointer capture. A vertical touch gesture
+	-- remains available to the page until horizontal movement wins.
+	local function horizontal(Context, H, Hit, Begin, Move, Finish)
+		local Page, Start, Last, Locked, WasScrolling = Context.Page
+		local function lock()
+			Locked = true
+			WasScrolling = Page.ScrollingEnabled
+			ScrollMotion.Stop(Page)
+			Page.ScrollingEnabled = false
+			Begin(Start)
+		end
+		AddDragInput(Hit, function(Input)
+			Start, Last, Locked = Input.Position, nil, false
+			if Input.UserInputType ~= Touch then lock() end
+		end, function(Input)
+			local D = Input.Position - Start
+			if not Locked then
+				if math.max(math.abs(D.X), math.abs(D.Y)) < 6 then return end
+				if math.abs(D.Y) > math.abs(D.X) then return false end
+				lock()
+			end
+			Last = Input.Position
+			if not H.Dead then Move(Last, D.X) end
+		end, function(Input, Cancelled)
+			if not Locked and not Cancelled and not H.Dead then lock() end
+			if Locked then Page.ScrollingEnabled = WasScrolling end
+			local Pos = Last or Input.Position
+			if Locked and not H.Dead then Finish(Pos, Pos.X - Start.X, Cancelled) end
+			Start, Last, Locked = nil, nil, false
+		end, false, localConnect)
+		Hit.Destroying:Once(function()
+			if Start then EndTouch(Context.Record.Frame) end
+		end)
+	end
+
+	local function multi(Context, C)
+		local H = card(Context, C, "MultiDropdown", "Multi-select", 58)
+		H.Options, H.Value, H.Buttons = {}, {}, {}
+		local Limit = math.max(0, math.floor(num(C.MaxSelected, 0)))
+		local Summary = label(H.Frame, "Selection", "", UDim2.fromOffset(12, 29), UDim2.new(1, -56, 0, 21), "TextDark", 13)
+		local Header = button(H.Frame, "Toggle", "+", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 58), function()
+			if H.Opened then H:Close() else H:Open() end
+		end)
+		Header.TextSize, Header.TextXAlignment = 20, Enum.TextXAlignment.Right
+		MakeElement("Padding", 0, 0, 13, 0).Parent = Header
+		H.Title.Size = UDim2.new(1, -54, 0, 22)
+		H.Frame.ClipsDescendants = true
+		local List = SetChildren(SetProps(MakeElement("ScrollFrame", OrionLib.Themes[OrionLib.SelectedTheme].Divider, 4), {
+			Name = "Choices", Parent = H.Frame, Position = UDim2.fromOffset(6, 58), Size = UDim2.new(1, -12, 1, -58)
+		}), {MakeElement("List", 0, 3)})
+		tint(List, "Divider", "ScrollBarImageColor3")
+		ScrollMotion.Attach(List, nil, localConnect)
+		local Motion, Selected = nil, {}
+		local RowH = TouchEnabled and 42 or 34
+		local function layout(Opened, Immediate)
+			H.Opened = Opened
+			Header.Text = Opened and "−" or "+"
+			List.ScrollingEnabled = Opened
+			if not Opened then ScrollMotion.Stop(List) end
+			if Motion then Motion:Cancel() end
+			local Height = Opened and 58 + math.min(#H.Options, 5) * (RowH + 3) or 58
+			local Size = UDim2.new(1, 0, 0, Height)
+			if Immediate then H.Frame.Size = Size return end
+			Motion = TweenService:Create(H.Frame, TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Size = Size})
+			Motion:Play()
+		end
+		function H:Open() if not self.Dead and #self.Options > 0 then layout(true) end end
+		function H:Close() if not self.Dead then layout(false) end end
+		function H:Set(Values, Silent)
+			if self.Dead then return end
+			local Want = {}
+			for _, V in ipairs(type(Values) == "table" and Values or {Values}) do Want[tostring(V)] = true end
+			local Next, Different = {}, false
+			Selected = {}
+			for _, Name in ipairs(self.Options) do
+				if Want[Name] and (Limit == 0 or #Next < Limit) then
+					Selected[Name] = true
+					table.insert(Next, Name)
+					if self.Value[#Next] ~= Name then Different = true end
+				end
+				local Row = self.Buttons[Name]
+				Row.BackgroundTransparency = Selected[Name] and 0.64 or 1
+				Row.Mark.Visible = Selected[Name] == true
+			end
+			Different = Different or #self.Value ~= #Next
+			self.Value = Next
+			Summary.Text = #self.Options == 0 and "No options" or (#Next > 0 and table.concat(Next, ", ") or C.Placeholder or "Select options")
+			if Different and not Silent then changed(Context, C, self, self:Get()) end
+		end
+		function H:Clear() self:Set({}) end
+		function H:Toggle(Name)
+			Name = tostring(Name)
+			if self.Dead or not self.Buttons[Name] then return end
+			local Values = self:Get()
+			if Selected[Name] then table.remove(Values, table.find(Values, Name))
+			elseif Limit == 0 or #Values < Limit then table.insert(Values, Name) else return end
+			self:Set(Values)
+		end
+		function H:Refresh(Options, Clear, Initial)
+			if self.Dead then return end
+			for _, Row in pairs(self.Buttons) do Row:Destroy() end
+			self.Options, self.Buttons = {}, {}
+			for _, Value in ipairs(type(Options) == "table" and Options or {}) do
+				local Name = tostring(Value)
+				if Name ~= "" and not self.Buttons[Name] then
+					table.insert(self.Options, Name)
+					local Row = button(List, "Option", Name, UDim2.fromOffset(0, 0), UDim2.new(1, -6, 0, RowH), function() self:Toggle(Name) end)
+					Row.LayoutOrder, Row.TextXAlignment = #self.Options, Enum.TextXAlignment.Left
+					Row.BackgroundColor3 = accent(C)
+					MakeElement("Corner", 0, 5).Parent = Row
+					MakeElement("Padding", 0, 8, 30, 0).Parent = Row
+					local Mark = SetProps(MakeElement("Image", "check"), {
+						Name = "Mark", Parent = Row, Position = UDim2.new(1, 4, 0.5, -9), Size = UDim2.fromOffset(18, 18)
+					})
+					tint(Mark, "Text")
+					self.Buttons[Name] = Row
+				end
+			end
+			List.CanvasSize = UDim2.fromOffset(0, #self.Options * (RowH + 3))
+			ScrollMotion.Set(List, 0)
+			layout(self.Opened == true and #self.Options > 0, true)
+			self:Set(Initial and (C.Default or {}) or (Clear and {} or self.Value), Initial)
+		end
+		function H.Cleanup() if Motion then Motion:Cancel() end end
+		H:Refresh(C.Options, false, true)
+		return register(Context, C, H)
+	end
+
+	local function range(Context, C)
+		local H = card(Context, C, "RangeSlider", "Range", 86)
+		local Low, High = num(C.Min, 0), num(C.Max, 100)
+		if Low > High then Low, High = High, Low end
+		local Step, Span = num(C.Increment, 1), High - Low
+		if Step <= 0 then Step = 1 end
+		local Readout = label(H.Frame, "Values", "", UDim2.fromOffset(12, 27), UDim2.new(1, -24, 0, 18), "TextDark", 13)
+		local Hit = SetProps(MakeElement("TFrame"), {
+			Name = "RangeHit", Parent = H.Frame, Position = UDim2.fromOffset(4, 42), Size = UDim2.new(1, -8, 0, 44)
+		})
+		local Rail = box(Hit, "Track", UDim2.new(0, 14, 0.5, -3), UDim2.new(1, -28, 0, 6), "Stroke", 3)
+		local Band = box(Rail, "SelectedRange", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), accent(C), 3)
+		local Handles = {}
+		for I = 1, 2 do
+			local Knob = box(Rail, I == 1 and "Lower" or "Upper", UDim2.fromScale(0, 0.5), UDim2.fromOffset(18, 18), "Text", 9)
+			Knob.AnchorPoint, Knob.ZIndex = Vector2.new(0.5, 0.5), 2
+			box(Knob, "Dot", UDim2.fromOffset(5, 5), UDim2.fromOffset(8, 8), accent(C), 4)
+			Handles[I] = Knob
+		end
+		local function quantize(X)
+			X = math.clamp(X, Low, High)
+			if X == High or X == Low then return X end
+			local Value = Low + math.floor((X - Low) / Step + 0.5) * Step
+			return math.clamp(tonumber(string.format("%.12g", Value)) or X, Low, High)
+		end
+		function H:Set(A, B)
+			if self.Dead then return end
+			if type(A) == "table" then A, B = A[1] or A.Min, A[2] or A.Max end
+			A, B = quantize(num(A, Low)), quantize(num(B, High))
+			if A > B then A, B = B, A end
+			local Before = self.Value
+			if Before and Before[1] == A and Before[2] == B then return end
+			self.Value = {A, B}
+			local X = Span > 0 and (A - Low) / Span or 0
+			local Y = Span > 0 and (B - Low) / Span or 0
+			Band.Position, Band.Size = UDim2.fromScale(X, 0), UDim2.fromScale(Y - X, 1)
+			Handles[1].Position, Handles[2].Position = UDim2.fromScale(X, 0.5), UDim2.fromScale(Y, 0.5)
+			Readout.Text = A .. " – " .. B .. (C.ValueName and " " .. tostring(C.ValueName) or "")
+			if Before then changed(Context, C, self, A, B) end
+		end
+		local function valueAt(P)
+			return Low + math.clamp((P.X - Rail.AbsolutePosition.X) / math.max(1, Rail.AbsoluteSize.X), 0, 1) * Span
+		end
+		local Active
+		local function seek(P)
+			local Value, A, B = valueAt(P), H.Value[1], H.Value[2]
+			if not Active then
+				if A == B and quantize(Value) == A then return end
+				Active = Value <= (A + B) / 2 and 1 or 2
+				Handles[Active].ZIndex = 3
+			end
+			if Active == 1 then H:Set(math.min(Value, B), B) else H:Set(A, math.max(Value, A)) end
+		end
+		horizontal(Context, H, Hit, function(P) Active = nil seek(P) end, seek, function(P, _, Cancelled)
+			if not Cancelled then seek(P) end
+			if Active then Handles[Active].ZIndex = 2 end
+			Active = nil
+		end)
+		H:Set(C.Default or {Low, High})
+		return register(Context, C, H)
+	end
+
+	local function graph(Context, C)
+		local Height = math.clamp(num(C.Height, 172), 118, 480)
+		local Limit = math.clamp(math.floor(num(C.MaxPoints, 60)), 2, 120)
+		local H = card(Context, C, "Graph", "Graph", Height)
+		local Plot = SetProps(MakeElement("TFrame"), {
+			Name = "Plot", Parent = H.Frame, Position = UDim2.fromOffset(48, 61), Size = UDim2.new(1, -62, 1, -78)
+		})
+		local Readout = label(H.Frame, "Readout", "", UDim2.fromOffset(12, 28), UDim2.new(1, -24, 0, 18), "TextDark", 13)
+		local Axis = {}
+		for I = 0, 2 do
+			box(Plot, "Grid", UDim2.fromScale(0, I / 2), UDim2.new(1, 0, 0, 1), "Divider", 0)
+			Axis[I] = label(Plot, "Scale", "", UDim2.new(0, -42, I / 2, -8), UDim2.fromOffset(37, 16), "TextDark", 11)
+			Axis[I].TextXAlignment = Enum.TextXAlignment.Right
+		end
+		local Marker = box(Plot, "Cursor", UDim2.fromOffset(0, 0), UDim2.new(0, 1, 1, 0), "TextDark", 0)
+		local Nodes, Values, Names, Highlight = {}, {}, {}, nil
+		local Bars = C.Style == "Bar"
+		local function selectPoint(Index, Notify)
+			if H.Dead or #Values == 0 then return end
+			Index = math.clamp(math.floor(num(Index, #Values)), 1, #Values)
+			local Changed = H.Index ~= Index
+			H.Index = Index
+			if Highlight and Highlight ~= Nodes[Index].Dot then
+				tint(Highlight, accent(C))
+				Highlight.Size = UDim2.fromOffset(5, 5)
+			end
+			Highlight = Nodes[Index].Dot
+			tint(Highlight, "Text")
+			Highlight.Size = UDim2.fromOffset(9, 9)
+			Marker.Position = UDim2.fromOffset(Nodes[Index].X, 0)
+			Readout.Text = Names[Index] .. "  ·  " .. Values[Index] .. (C.Unit and " " .. tostring(C.Unit) or "")
+			if Notify and Changed then call(C.Callback, Index, Values[Index], Names[Index]) end
+		end
+		local function draw()
+			if H.Dead then return end
+			local W, Y = math.max(1, Plot.AbsoluteSize.X), math.max(1, Plot.AbsoluteSize.Y)
+			local N = #Values
+			local Min, Max = Values[1] or 0, Values[1] or 1
+			for _, V in ipairs(Values) do Min, Max = math.min(Min, V), math.max(Max, V) end
+			if Bars then Min, Max = math.min(Min, 0), math.max(Max, 0) end
+			Min, Max = num(C.Min, Min), num(C.Max, Max)
+			if Min > Max then Min, Max = Max, Min end
+			if Max == Min then Min, Max = Min - 1, Max + 1 end
+			local function yAt(V) return (1 - math.clamp((V - Min) / (Max - Min), 0, 1)) * Y end
+			for I = 0, 2 do Axis[I].Text = string.format("%.3g", Max - (Max - Min) * I / 2) end
+			for I = 1, math.max(N, #Nodes) do
+				if not Nodes[I] then
+					local Segment = box(Plot, "Segment", UDim2.fromOffset(0, 0), UDim2.fromOffset(0, 2), accent(C), 1)
+					local Dot = box(Plot, "Point", UDim2.fromOffset(0, 0), UDim2.fromOffset(5, 5), accent(C), 5)
+					Segment.AnchorPoint, Dot.AnchorPoint = Vector2.new(0.5, 0.5), Vector2.new(0.5, 0.5)
+					Segment.ZIndex, Dot.ZIndex = 2, 3
+					Nodes[I] = {Line = Segment, Dot = Dot}
+				end
+				local Node, Last = Nodes[I], Nodes[I - 1]
+				local Line, Dot = Node.Line, Node.Dot
+				Line.Visible, Dot.Visible = I <= N and (Bars or I > 1), I <= N
+				if I <= N then
+					local X = Bars and (I - 0.5) / N * W or (N == 1 and W / 2 or (I - 1) / (N - 1) * W)
+					local V = yAt(Values[I])
+					Node.X, Node.Y, Dot.Position = X, V, UDim2.fromOffset(X, V)
+					if Bars then
+						local Zero = yAt(0)
+						Line.Position = UDim2.fromOffset(X, (Zero + V) / 2)
+						Line.Size = UDim2.fromOffset(math.max(1, W / N * 0.62), math.max(1, math.abs(Zero - V)))
+					elseif Last then
+						local DX, DY = X - Last.X, V - Last.Y
+						Line.Position = UDim2.fromOffset((X + Last.X) / 2, (V + Last.Y) / 2)
+						Line.Rotation = math.deg(math.atan2(DY, DX))
+						Line.Size = UDim2.fromOffset(math.sqrt(DX * DX + DY * DY), 2)
+					end
+				end
+			end
+			Marker.Visible = N > 0
+			if N == 0 then Readout.Text = "No data" else selectPoint(H.Index, false) end
+		end
+		local function append(Point, Name)
+			local Value = Point
+			if type(Point) == "table" then Value, Name = Point.Value, Point.Label or Name end
+			if num(Value, nil) == nil then return end
+			if #Values == Limit then table.remove(Values, 1) table.remove(Names, 1) end
+			H.Sequence = H.Sequence + 1
+			table.insert(Values, Value)
+			table.insert(Names, tostring(Name or ("Point " .. H.Sequence)))
+		end
+		function H:Set(Data)
+			if self.Dead then return end
+			Values, Names, self.Sequence = {}, {}, 0
+			if type(Data) == "table" then
+				self.Sequence = math.max(0, #Data - Limit)
+				for I = self.Sequence + 1, #Data do
+					append(Data[I], type(C.Labels) == "table" and C.Labels[I] or nil)
+				end
+			end
+			self.Value, self.Index = Values, #Values
+			draw()
+		end
+		function H:AddPoint(Value, Name)
+			if self.Dead then return end
+			append(Value, Name)
+			self.Index = #Values
+			draw()
+		end
+		function H:Clear() self:Set({}) end
+		function H:Select(Index) selectPoint(Index, true) end
+		local function inspect(P)
+			if #Values == 0 then return end
+			local X = math.clamp((P.X - Plot.AbsolutePosition.X) / math.max(1, Plot.AbsoluteSize.X), 0, 1)
+			local I = Bars and math.floor(X * #Values) or math.floor(X * (#Values - 1) + 0.5)
+			if H.Index ~= math.min(#Values, I + 1) then selectPoint(I + 1, true) end
+		end
+		Plot.InputChanged:Connect(function(Input)
+			if Input.UserInputType == Enum.UserInputType.MouseMovement and not Widgets.Modal then inspect(Input.Position) end
+		end)
+		horizontal(Context, H, Plot, inspect, inspect, function(P, _, Cancelled) if not Cancelled then inspect(P) end end)
+		Plot:GetPropertyChangedSignal("AbsoluteSize"):Connect(draw)
+		H:Set(C.Data or C.Values or C.Points or {})
+		return H
+	end
+
+	local function circular(Context, C)
+		local D = math.clamp(math.floor(num(C.Size, 98)), 54, 160)
+		local Thickness = math.clamp(math.floor(num(C.Thickness, 7)), 2, math.floor(D / 4))
+		local Low, High = num(C.Min, 0), num(C.Max, 100)
+		if High <= Low then High = Low + 1 end
+		local H = card(Context, C, "CircularProgress", "Progress", D + 48)
+		local Disk = box(H.Frame, "Ring", UDim2.new(0.5, 0, 0, 35), UDim2.fromOffset(D, D), "Stroke", D)
+		Disk.AnchorPoint = Vector2.new(0.5, 0)
+		local Key = NumberSequenceKeypoint.new
+		local Split = NumberSequence.new({Key(0, 1), Key(0.499, 1), Key(0.501, 0), Key(1, 0)})
+		-- Two clipped disks draw a continuous sweep without image dependencies.
+		local function half(Left)
+			local Clip = SetProps(MakeElement("TFrame"), {
+				Parent = Disk, Name = Left and "Left" or "Right", ClipsDescendants = true,
+				Position = UDim2.fromScale(Left and 0 or 0.5, 0), Size = UDim2.fromScale(0.5, 1)
+			})
+			local Arc = box(Clip, "Arc", UDim2.fromScale(Left and 0 or -1, 0), UDim2.fromOffset(D, D), accent(C), D)
+			return Create("UIGradient", {Parent = Arc, Transparency = Split})
+		end
+		local Right, Left = half(false), half(true)
+		local Size = D - Thickness * 2
+		local Center = box(Disk, "Center", UDim2.fromOffset(Thickness, Thickness), UDim2.fromOffset(Size, Size), "Second", D)
+		Center.ZIndex = 2
+		local Percent = label(Center, "Percent", "", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), "Text", 18)
+		Percent.TextXAlignment, Percent.TextScaled, Percent.Font = Enum.TextXAlignment.Center, true, Enum.Font.GothamBold
+		Create("UITextSizeConstraint", {Parent = Percent, MinTextSize = 8, MaxTextSize = 20})
+		local Amount = Create("NumberValue", {Parent = H.Frame, Name = "Fraction", Value = 0})
+		local Motion
+		local function draw()
+			local F = Amount.Value
+			Right.Rotation = math.min(180, F * 360) - 180
+			Left.Rotation = math.max(0, F * 360 - 180)
+			Percent.Text = tostring(math.floor(F * 100 + 0.5)) .. "%"
+		end
+		Amount:GetPropertyChangedSignal("Value"):Connect(draw)
+		function H:Set(Value, Instant)
+			if self.Dead then return end
+			local Previous = self.Value
+			self.Value = math.clamp(num(Value, Low), Low, High)
+			local Target = (self.Value - Low) / (High - Low)
+			if Motion then Motion:Cancel() end
+			if not Previous or Instant or C.Animated == false then
+				Amount.Value = Target
+				draw()
+			else
+				Motion = TweenService:Create(Amount, TweenInfo.new(0.28, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Value = Target})
+				Motion:Play()
+			end
+			if Previous and Previous ~= self.Value then changed(Context, C, self, self.Value) end
+		end
+		function H.Cleanup() if Motion then Motion:Cancel() end end
+		H:Set(C.Default or C.Value or Low, true)
+		return register(Context, C, H)
+	end
+
+	local function carousel(Context, C)
+		local Height = math.clamp(num(C.Height, 174), 80, 480)
+		local H = card(Context, C, "Carousel", "Gallery", Height + 92)
+		local View = box(H.Frame, "Slides", UDim2.fromOffset(8, 34), UDim2.new(1, -16, 0, Height), "Main")
+		View.ClipsDescendants = true
+		local function slide()
+			return Create("ImageLabel", {
+				Parent = View, Name = "Slide", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+				ScaleType = C.Crop == true and Enum.ScaleType.Crop or Enum.ScaleType.Fit, Visible = false
+			})
+		end
+		local Front, Back = slide(), slide()
+		local Caption = label(H.Frame, "Caption", "", UDim2.new(0, 50, 1, -50), UDim2.new(1, -100, 0, 44), "TextDark", 13)
+		Caption.TextXAlignment = Enum.TextXAlignment.Center
+		local Previous = button(H.Frame, "Previous", "‹", UDim2.new(0, 4, 1, -50), UDim2.fromOffset(44, 44), function() H:Previous() end)
+		local Next = button(H.Frame, "Next", "›", UDim2.new(1, -48, 1, -50), UDim2.fromOffset(44, 44), function() H:Next() end)
+		Previous.TextSize, Next.TextSize = 28, 28
+		local Enter, Leave, Return
+		local function stop(KeepOffset)
+			if Enter then Enter:Cancel() Leave:Cancel() Enter, Leave = nil, nil end
+			if Return then Return:Cancel() Return = nil end
+			Back.Visible = false
+			if not KeepOffset then Front.Position = UDim2.fromOffset(0, 0) end
+		end
+		local function show(Index, Direction, Silent)
+			if H.Dead then return end
+			local N = #H.Images
+			Index = N == 0 and 0 or math.clamp(math.floor(num(Index, 1)), 1, N)
+			local Old = H.Value
+			if not Silent and Index == Old then return end
+			stop(not Silent and C.Animated ~= false and Direction ~= nil and not Enter)
+			H.Value = Index
+			Previous.Visible = N > 1 and (C.Loop ~= false or Index > 1)
+			Next.Visible = N > 1 and (C.Loop ~= false or Index < N)
+			if N == 0 then
+				Front.Visible, Front.Image, Back.Image, Caption.Text = false, "", "", "No images"
+				return
+			end
+			local Item = H.Images[Index]
+			Caption.Text = Index .. " / " .. N .. (Item.Caption ~= "" and "   " .. Item.Caption or "")
+			if not Silent and C.Animated ~= false and Old and Old > 0 then
+				local Side = Direction or (Index > Old and 1 or -1)
+				Front, Back = Back, Front
+				Front.Image, Front.Position, Front.Visible = Item.Image, UDim2.fromScale(Side, 0), true
+				local Info = TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+				Enter = TweenService:Create(Front, Info, {Position = UDim2.fromScale(0, 0)})
+				Leave = TweenService:Create(Back, Info, {Position = UDim2.fromScale(-Side, 0)})
+				local Ticket = Enter
+				Enter.Completed:Once(function(State)
+					if State == Enum.PlaybackState.Completed and Ticket == Enter then Back.Visible = false end
+				end)
+				Leave:Play()
+				Enter:Play()
+			else
+				Front.Image, Front.Visible = Item.Image, true
+			end
+			if not Silent then changed(Context, C, H, Index, Item.Image, Item.Caption) end
+		end
+		function H:Refresh(Images, Index)
+			if self.Dead then return end
+			self.Images = {}
+			for _, Item in ipairs(type(Images) == "table" and Images or {}) do
+				local Value, CaptionText = Item, ""
+				if type(Item) == "table" then Value, CaptionText = Item.Image or Item.Id, tostring(Item.Caption or "") end
+				if type(Value) == "string" and Value:match("^%d+$") then Value = "rbxassetid://" .. Value end
+				local Image = GetIcon(Value)
+				if type(Image) == "string" and (Image:match("^rbxassetid://[1-9]%d*$") or Image:match("^rbxasset://.+")
+					or Image:match("^rbxthumb://.+") or Image:match("^https?://.+")) then
+					table.insert(self.Images, {Image = Image, Caption = CaptionText})
+				end
+			end
+			show(Index or self.Value or 1, nil, true)
+		end
+		function H:Set(Index) show(Index) end
+		function H:Next()
+			show(C.Loop ~= false and self.Value == #self.Images and 1 or self.Value + 1, 1)
+		end
+		function H:Previous()
+			show(C.Loop ~= false and self.Value == 1 and #self.Images or self.Value - 1, -1)
+		end
+		horizontal(Context, H, View, function() stop() end, function(P, DX)
+			if #H.Images > 1 then
+				local Width = math.max(1, View.AbsoluteSize.X)
+				Front.Position = UDim2.fromOffset(math.clamp(DX * 0.35, -Width / 5, Width / 5), 0)
+			end
+		end, function(_, DX, Cancelled)
+			if not Cancelled and math.abs(DX) >= math.min(36, View.AbsoluteSize.X * 0.18) then
+				if DX < 0 then H:Next() else H:Previous() end
+			end
+			if not Enter then
+				if C.Animated == false then Front.Position = UDim2.fromOffset(0, 0) return end
+				Return = TweenService:Create(Front, TweenInfo.new(0.16, Enum.EasingStyle.Quad), {Position = UDim2.fromOffset(0, 0)})
+				Return:Play()
+			end
+		end)
+		H.Cleanup = stop
+		H:Refresh(C.Images or C.Items, C.Default)
+		return register(Context, C, H)
+	end
+
+	-- One confirmation owns the input shield across all windows. Closing
+	-- releases it before the callback runs, so a callback can open another.
+	function Widgets.Prompt(Record, C)
+		C = type(C) == "table" and C or {}
+		local D = {Record = Record}
+		local Motion
+		local function release()
+			local Overlay = D.Overlay
+			if Widgets.Modal == D then Widgets.Modal = nil end
+			D.Overlay, D.Dialog, D.Closing = nil, nil, false
+			if Motion then Motion:Cancel() Motion = nil end
+			if Overlay then Overlay:Destroy() end
+		end
+		local function resolve(Result)
+			if not D.Overlay or D.Closing then return end
+			D.Closing = true
+			if Motion then Motion:Cancel() end
+			local Tween = TweenService:Create(D.Dialog, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				GroupTransparency = 1, Position = UDim2.new(0.5, 0, 0.5, 8)
+			})
+			Motion = Tween
+			Tween.Completed:Once(function(State)
+				if State ~= Enum.PlaybackState.Completed or Motion ~= Tween then return end
+				release()
+				if Result then call(C.OnConfirm) else call(C.OnCancel) end
+				call(C.Callback, Result)
+			end)
+			Tween:Play()
+		end
+		function D:Confirm() resolve(true) end
+		function D:Cancel() resolve(false) end
+		D.Close = D.Cancel
+		function D:IsOpen() return self.Overlay ~= nil end
+		function D:Destroy()
+			if self.Dead then return end
+			self.Dead = true
+			release()
+		end
+		function D:Open()
+			if self.Dead or Widgets.Modal or Viewports.Modal or Record.Hidden or Record.Minimized
+				or not Record.Ready or not OrionLib:IsRunning() then return false end
+			ResetSwitcher()
+			FocusWindow(Record)
+			Tags.Close(Record)
+			EndTouch()
+			ScrollMotion.StopUnder(Orion)
+			local Field = UserInputService:GetFocusedTextBox()
+			if Field then Field:ReleaseFocus() end
+			local Overlay = SetProps(MakeElement("TFrame"), {
+				Name = "Confirmation", Size = UDim2.fromScale(1, 1), ZIndex = #Windows.Stack + 12
+			})
+			self.Overlay, Widgets.Modal = Overlay, self
+			local Shade = button(Overlay, "Dismiss", "", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), function() self:Cancel() end)
+			Shade.BackgroundColor3, Shade.BackgroundTransparency = Color3.new(0, 0, 0), 0.4
+			local Panel = Create("CanvasGroup", {
+				Name = "Dialog", Parent = Overlay, Active = true, GroupTransparency = 1, BorderSizePixel = 0,
+				AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 9),
+				Size = UDim2.new(1, -24, 1, -24), ZIndex = 2
+			}, {MakeElement("Corner", 0, 10), Create("UISizeConstraint", {MaxSize = Vector2.new(368, 202)})})
+			tint(Panel, "Main", "BackgroundColor3")
+			outline(Panel)
+			self.Dialog = Panel
+			local Title = label(Panel, "Title", tostring(C.Title or C.Name or "Confirm"), UDim2.fromOffset(14, 8), UDim2.new(1, -28, 0, 26), "Text", 16)
+			Title.Font = Enum.Font.GothamBold
+			local Body = SetProps(MakeElement("ScrollFrame", OrionLib.Themes[OrionLib.SelectedTheme].Divider, 3), {
+				Name = "Body", Parent = Panel, Position = UDim2.fromOffset(14, 39), Size = UDim2.new(1, -28, 1, -103),
+				CanvasSize = UDim2.fromOffset(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y
+			})
+			local Text = label(Body, "Message", tostring(C.Content or C.Message or "Continue?"),
+				UDim2.fromOffset(0, 0), UDim2.new(1, -6, 0, 0), "Text", 14)
+			Text.AutomaticSize, Text.TextWrapped, Text.TextTruncate = Enum.AutomaticSize.Y, true, Enum.TextTruncate.None
+			Text.Font, Text.TextYAlignment = Enum.Font.Gotham, Enum.TextYAlignment.Top
+			ScrollMotion.Attach(Body, nil, localConnect)
+			pill(button(Panel, "Cancel", C.CancelText or "Cancel", UDim2.new(0, 12, 1, -54),
+				UDim2.new(0.5, -16, 0, 42), function() self:Cancel() end))
+			local Yes = pill(button(Panel, "Confirm", C.ConfirmText or "Confirm", UDim2.new(0.5, 4, 1, -54),
+				UDim2.new(0.5, -16, 0, 42), function() self:Confirm() end), accent(C))
+			tint(Yes, Color3.new(1, 1, 1), "TextColor3")
+			Overlay.Parent = Orion
+			Motion = TweenService:Create(Panel, TweenInfo.new(0.19, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+				Position = UDim2.fromScale(0.5, 0.5), GroupTransparency = 0
+			})
+			Motion:Play()
+			return true
+		end
+		function D:DismissNow()
+			if not self.Overlay then return end
+			release()
+		end
+		return D
+	end
+	local function dialog(Context, C)
+		local D = Widgets.Prompt(Context.Record, C)
+		local H = card(Context, C, "Dialog", "Confirm", 44)
+		H.Title.Position, H.Title.Size = UDim2.fromOffset(12, 11), UDim2.new(1, -56, 0, 22)
+		local Trigger = button(H.Frame, "Open", "›", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), function() D:Open() end)
+		Trigger.TextXAlignment, Trigger.TextSize = Enum.TextXAlignment.Right, 24
+		MakeElement("Padding", 0, 0, 14, 0).Parent = Trigger
+		function H:Open() return D:Open() end
+		function H:IsOpen() return D:IsOpen() end
+		function H:Confirm() D:Confirm() end
+		function H:Cancel() D:Cancel() end
+		H.Close = H.Cancel
+		function H.Cleanup() D:Destroy() end
+		return H
+	end
+
+	function Widgets.Attach(Elements, Record, Parent, Page, Location)
+		local Context = {Record = Record, Parent = Parent, Page = Page, Location = Location}
+		local function bind(Constructor)
+			return function(_, Config)
+				return Constructor(Context, type(Config) == "table" and Config or {})
+			end
+		end
+		Elements.AddMultiDropdown = bind(multi)
+		Elements.AddMultiSelect = Elements.AddMultiDropdown
+		Elements.AddMultiSelectDropdown = Elements.AddMultiDropdown
+		Elements.AddRangeSlider = bind(range)
+		Elements.AddGraph = bind(graph)
+		Elements.AddInteractiveGraph = Elements.AddGraph
+		Elements.AddCircularProgress = bind(circular)
+		Elements.AddDialog = bind(dialog)
+		Elements.AddConfirmationDialog = Elements.AddDialog
+		Elements.AddCarousel = bind(carousel)
+		Elements.AddImageCarousel = Elements.AddCarousel
+	end
 end
 
 -- Native 3D previews. A viewport owns its model, camera, UI and subscriptions.
@@ -4741,7 +5652,7 @@ do
 	end
 	local function onTop(Self, P)
 		if Viewports.Modal then return Viewports.Modal == Self end
-		if Self.Record.Search.Open or Self.Record.Search.Moving or (Switcher and Switcher.Visible) then return false end
+		if Widgets.Modal or Self.Record.Search.Open or Self.Record.Search.Moving or (Switcher and Switcher.Visible) then return false end
 		for I = #Windows.Stack, 1, -1 do
 			local Window = Windows.Stack[I]
 			if Window.Ready and not Window.Hidden and Window.Frame.Visible and inside(Window.Frame, P) then
@@ -5263,7 +6174,7 @@ do
 	function V:IsFullscreen() return self.Full end
 	function V:EnterFullscreen()
 		local C = self.Settings
-		if self.Dead or self.Full or Viewports.Modal or not self:CanRun(true) or not C.Fullscreen
+		if self.Dead or self.Full or Widgets.Modal or Viewports.Modal or not self:CanRun(true) or not C.Fullscreen
 			or (self.UsingTouch and not C.MobileFullscreen) then return false end
 		self.Record.Settle()
 		ResetSwitcher()
@@ -5949,6 +6860,12 @@ function OrionLib:MakeWindow(WindowConfig)
 		LoadSequenceText:Destroy()
 	end 
 
+	function TabFunction:Dialog(Config)
+		local Prompt = Widgets.Prompt(Record, Config)
+		Prompt:Open()
+		return Prompt
+	end
+	TabFunction.Confirm = TabFunction.Dialog
 	function TabFunction:Tag(Config)
 		return Tags.Add(Record, MainWindow.TopBar, WindowName, Config, false)
 	end
@@ -6011,6 +6928,7 @@ function OrionLib:MakeWindow(WindowConfig)
 
 		local function GetElements(ItemParent, SiaSection, Location)
 			local ElementFunction = {}
+			Widgets.Attach(ElementFunction, Record, ItemParent, Container, Location)
 			function ElementFunction:Viewport(Config)
 				return Viewports.New(Record, ItemParent, Container, Location, Config)
 			end
@@ -6362,6 +7280,7 @@ function OrionLib:MakeWindow(WindowConfig)
 			end  
 			function ElementFunction:AddDropdown(DropdownConfig)
 				DropdownConfig = DropdownConfig or {}
+				if DropdownConfig.Multi == true then return self:AddMultiDropdown(DropdownConfig) end
 				DropdownConfig.Name = DropdownConfig.Name or "Dropdown"
 				DropdownConfig.Options = DropdownConfig.Options or {}
 				DropdownConfig.Default = DropdownConfig.Default or ""
@@ -7088,6 +8007,7 @@ function OrionLib:MakeWindow(WindowConfig)
 end   
 
 function OrionLib:Destroy()
+	if Widgets.Modal then Widgets.Modal:Destroy() end
 	Tags.Cleanup()
 	Viewports.Cleanup()
 	EndTouch()

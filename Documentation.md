@@ -11,6 +11,8 @@ Orion keeps the original dark-gray window and sidebar. Touch controls turn on au
 | Start a project | [Update an existing script](#updating-an-existing-script) · [Studio setup](#roblox-studio-quick-start) · [Icons](#icons) · [Analytics](#usage-analytics) |
 | Navigate | [Touch controls](#mobile-controls) · [Profile and avatar](#profile-avatar) · [Scrolling](#smooth-scrolling) · [Search](#universal-search) |
 | Build the layout | [Window](#creating-a-window) · [Multiple windows](#multiple-windows) · [Sidebar](#collapsible-sidebar) · [Tab](#creating-a-tab) · [Tags](#tags) · [Section](#creating-a-section) |
+| Arrange windows | [Previews and snapping](#window-previews-and-snapping) · [Two-window dashboard example](docs/Components.md#working-example) |
+| Build a dashboard | [Multi-select](docs/Components.md#multi-select-dropdown) · [Range slider](docs/Components.md#dual-handle-range-slider) · [Graph](docs/Components.md#interactive-graph) · [Circular progress](docs/Components.md#circular-progress) · [Confirmation dialogs](docs/Components.md#confirmation-dialogs) · [Image carousel](docs/Components.md#image-carousel) |
 | Display information | [Label](#creating-a-label) · [Paragraph](#creating-a-paragraph) · [Notification](#notifying-the-user) |
 | Add controls | [Button](#creating-a-button) · [Toggle](#creating-a-checkbox-toggle) · [Color picker](#creating-a-color-picker) · [Slider](#creating-a-slider) · [Text input](#creating-an-adaptive-input) · [Keybind](#creating-a-keybind) · [Dropdown](#creating-a-dropdown-menu) |
 | Preview objects | [3D viewport](#3d-viewports) · [Models and characters](#models-characters-and-multiple-views) · [Options](#viewport-options) · [Methods](#viewport-methods) · [Callbacks](#viewport-callbacks) |
@@ -196,6 +198,24 @@ Each window keeps its own position, size, sidebar, active tab, scroll positions,
 | `Tools.Flags.showTips.Value` | Read the toggle in Tools, even if another window uses the same flag. |
 
 By default, calling `MakeWindow` again with the same name returns and focuses the existing handle. Add tabs once, then use `:Focus()` to return to them. Give windows different `Id` strings to reuse a title, or set `AllowDuplicate = true` to request a separate instance with an automatically numbered ID. Read the assigned ID through `Tools.Id`.
+
+## Window previews and snapping
+
+Open the overlapping squares menu to see a miniature of each window. Orion takes a snapshot as a row comes into view. Previews omit text entry fields and represent 3D views with a box icon. Tap a row to restore and focus that window.
+
+Drag a title to a screen edge. Release when the outline shows the area you want, or move away to cancel. Drag the title away to return to the previous size. The resize grip also releases the window. Set `WindowSnapping = false` in `MakeWindow` to disable snapping for that window.
+
+| Call | Effect |
+| --- | --- |
+| `Window:Snap("Left")` or `Window:Snap("Right")` | Place two windows side by side on a wide screen. |
+| `Window:Snap("Top")` or `Window:Snap("Bottom")` | Stack windows on a tall screen. |
+| `Window:Snap("Full")` | Fill the available area with an 8-pixel margin. |
+| `Window:GetSnap()` | Return the chosen edge, `"Full"` or `nil` for a freely positioned window. |
+| `Window:Unsnap()` | Restore the previous free position and size. |
+
+Call `:Snap()` on each window you want to place. It returns `false` for an unavailable window, disabled snapping or an invalid side. If the usable screen is narrower than 624 pixels for side-by-side windows or shorter than 404 pixels for stacked windows, the chosen window fills the available area. Orion remembers the requested edge and fits it again after rotation.
+
+The [working example](docs/Components.md#working-example) uses `:AddMultiDropdown()`, `:AddRangeSlider()`, `:AddGraph()`, `:AddCircularProgress()`, `:AddDialog()` and `:AddCarousel()` on tabs and sections across two windows.
 
 ## Collapsible sidebar
 

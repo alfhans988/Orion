@@ -38,6 +38,8 @@ Run the client script. In Studio, press **Play**. Tap **Alerts** on the Home tab
 
 | To do this | Start here |
 | --- | --- |
+| Try six interactive controls | Run the [Tracker and Gallery example](docs/Components.md#working-example). Select groups, set a range, update a progress ring, plot values, confirm a reset and swipe through images. |
+| Arrange two windows | Drag a title to an edge to [snap the window](Documentation.md#window-previews-and-snapping). Tap the overlapping squares to see previews. |
 | Add a status badge | Try the [window and tab tags demo](docs/Tags.md#working-example). Tap **+N** to see tags that do not fit. |
 | See your 3D avatar | Tap the [profile picture](Documentation.md#profile-avatar) in the bottom-left corner. Drag to rotate, then pinch or scroll to zoom. |
 | Find a control | Open [search](Documentation.md#universal-search) with the magnifying glass or **Ctrl + K**. Search for `Alerts` and select the toggle result to locate it without changing it. |
@@ -52,6 +54,7 @@ Run the client script. In Studio, press **Play**. Tap **Alerts** on the Home tab
 | --- | --- |
 | [source](source) | The library. Load it once per client and keep the returned handle. |
 | [Documentation.md](Documentation.md) | Setup, component examples, options, methods and callbacks. |
+| [Interactive components](docs/Components.md) | Multi-select dropdowns, range sliders, graphs, circular progress, dialogs and image carousels. |
 | [Tags](docs/Tags.md) | Status badges, icons, live updates and theme colors. |
 | [Controls](docs/Controls.md) | Phone, tablet, mouse and keyboard instructions. |
 | [Icon list](docs/Icons.md) | All 818 names, grouped alphabetically for quick lookup. |

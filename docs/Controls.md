@@ -9,6 +9,8 @@ Tap or click the window you want to use. Search and keyboard shortcuts follow th
 | Action | Touch | Mouse and keyboard |
 | --- | --- | --- |
 | Move a window | Drag the title area. | Drag the title area with the left button. |
+| Snap a window | Drag its title to an edge and release when the outline appears. | Drag the title to an edge and release over the target. |
+| Release a snapped window | Drag the title back toward the center or use the resize grip. | Use the same gesture. |
 | Resize | Drag the diagonal grip at the bottom right. | Drag the same grip. |
 | Switch windows | Tap the overlapping squares beside search and select a window. | Click a window or pick it from the overlapping squares menu. |
 | Minimize or restore | Tap the minus button or the restore icon in its place. | Click the same button. |
@@ -19,7 +21,7 @@ Tap or click the window you want to use. Search and keyboard shortcuts follow th
 | Inspect [tags](Tags.md#small-screens) | Tap **+N** or the dot beside a window title. Hold a tab with hidden tags. | Click **+N**. Hover over a collapsed tab or right-click it to keep the list open. |
 | Open or leave the profile | Tap the picture at the bottom left. | Click the picture. |
 
-The switcher appears when the script has created at least two windows. To create one, follow the [two-window instructions](../Documentation.md#multiple-windows).
+The switcher appears when the script has created at least two windows. Tap a [preview](../Documentation.md#window-previews-and-snapping) to return to that window. Snap to the top and bottom on a tall phone or the left and right on a wide screen. A window fills the available area when a half would be too small.
 
 ## Find a control
 
@@ -37,6 +39,19 @@ Use **×** to clear the query. To leave search, tap the magnifying glass again, 
 - **Color picker** — Expand the row. Use the hue strip, then drag inside the color square.
 - **Text field** — Enter text and finish editing to submit it.
 - **Keybind** — On touch, tap the row to run the action or keep it pressed for a hold action. On a computer, click the row and press the new key to rebind it.
+
+## Interactive components
+
+Try the [Tracker and Gallery example](Components.md#working-example). Start with a vertical swipe over the slider, graph or image to scroll the page.
+
+| Control | How to use it |
+| --- | --- |
+| Multi-select dropdown | Open the list and tap each choice to select or clear it. Tap the heading to close the list. |
+| Range slider | Drag either handle sideways. Tap the track to move the nearest handle. |
+| Graph | Hover, tap or drag across the plot to see a point’s label and value. |
+| Circular progress | Read the percentage in the center. The ring follows the value set by the script. |
+| Confirmation dialog | Review the message and choose an action. Choose **Cancel**, tap outside the panel or press **Esc**. |
+| Image carousel | Swipe sideways, drag with a mouse or use the arrows. The counter shows your position. |
 
 ## Avatar and 3D previews
 
