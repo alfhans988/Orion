@@ -38,6 +38,7 @@ Run the client script. In Studio, press **Play**. Tap **Alerts** on the Home tab
 
 | To do this | Start here |
 | --- | --- |
+| Add a status badge | Try the [window and tab tags demo](docs/Tags.md#working-example). Tap **+N** to see tags that do not fit. |
 | See your 3D avatar | Tap the [profile picture](Documentation.md#profile-avatar) in the bottom-left corner. Drag to rotate, then pinch or scroll to zoom. |
 | Find a control | Open [search](Documentation.md#universal-search) with the magnifying glass or **Ctrl + K**. Search for `Alerts` and select the toggle result to locate it without changing it. |
 | Make more room | Tap the [sidebar button](Documentation.md#collapsible-sidebar) in the top-left corner. Hold or hover over an icon to read its name. |
@@ -51,6 +52,7 @@ Run the client script. In Studio, press **Play**. Tap **Alerts** on the Home tab
 | --- | --- |
 | [source](source) | The library. Load it once per client and keep the returned handle. |
 | [Documentation.md](Documentation.md) | Setup, component examples, options, methods and callbacks. |
+| [Tags](docs/Tags.md) | Status badges, icons, live updates and theme colors. |
 | [Controls](docs/Controls.md) | Phone, tablet, mouse and keyboard instructions. |
 | [Icon list](docs/Icons.md) | All 818 names, grouped alphabetically for quick lookup. |
 | [Troubleshooting](docs/Troubleshooting.md) | Fix startup, navigation, saving and preview problems. |

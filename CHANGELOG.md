@@ -4,6 +4,10 @@
 
 These milestones are listed newest first. If you keep a local copy of Orion, [update the library](Documentation.md#booting-the-library) to pick up these features.
 
+## Window and tab tags
+
+- **[Status badges](docs/Tags.md)** — Add a badge with `Window:Tag()` or `Tab:Tag()`. Update its text, icon and colors while the window is open. Tap **+N** to read additional tags on a narrow screen. [`ba79260`](https://github.com/alfhans988/Orion/commit/ba79260f4c33914ea2fb08572d3606ca5ae2c8ac)
+
 ## Icons and 3D previews
 
 - **[Icon names](docs/Icons.md)** — Use short names such as `home` or full names such as `lucide-home`. Orion resolves the catalog before creating the interface and bundles 818 icons for native clients. [`29a2268`](https://github.com/alfhans988/Orion/commit/29a226899427ddda091e51b717100683f631ed20)

@@ -10,7 +10,7 @@ Orion keeps the original dark-gray window and sidebar. Touch controls turn on au
 | --- | --- |
 | Start a project | [Update an existing script](#updating-an-existing-script) · [Studio setup](#roblox-studio-quick-start) · [Icons](#icons) · [Analytics](#usage-analytics) |
 | Navigate | [Touch controls](#mobile-controls) · [Profile and avatar](#profile-avatar) · [Scrolling](#smooth-scrolling) · [Search](#universal-search) |
-| Build the layout | [Window](#creating-a-window) · [Multiple windows](#multiple-windows) · [Sidebar](#collapsible-sidebar) · [Tab](#creating-a-tab) · [Section](#creating-a-section) |
+| Build the layout | [Window](#creating-a-window) · [Multiple windows](#multiple-windows) · [Sidebar](#collapsible-sidebar) · [Tab](#creating-a-tab) · [Tags](#tags) · [Section](#creating-a-section) |
 | Display information | [Label](#creating-a-label) · [Paragraph](#creating-a-paragraph) · [Notification](#notifying-the-user) |
 | Add controls | [Button](#creating-a-button) · [Toggle](#creating-a-checkbox-toggle) · [Color picker](#creating-a-color-picker) · [Slider](#creating-a-slider) · [Text input](#creating-an-adaptive-input) · [Keybind](#creating-a-keybind) · [Dropdown](#creating-a-dropdown-menu) |
 | Preview objects | [3D viewport](#3d-viewports) · [Models and characters](#models-characters-and-multiple-views) · [Options](#viewport-options) · [Methods](#viewport-methods) · [Callbacks](#viewport-callbacks) |
@@ -210,6 +210,12 @@ local Tab = Window:MakeTab({
 ```
 
 Keep `PremiumOnly = false` for an interactive tab. Setting it to `true` disables the tab’s controls in this version.
+
+## Tags
+
+Call `Window:Tag({Title = "BETA", AccentColor = "Yellow"})` beside a window title or `Tab:Tag({Title = "NEW", Icon = "star"})` beside a tab name. Each call returns an independent handle. Keep it to update the content, change the order, hide the badge or destroy it.
+
+See the [working example](docs/Tags.md#working-example), [properties](docs/Tags.md#properties), [methods](docs/Tags.md#methods) and [theme example](docs/Tags.md#colors-and-themes). On small screens, tap **+N** to see additional tags.
 
 ## Creating a Section
 

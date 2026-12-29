@@ -16,6 +16,7 @@ Tap or click the window you want to use. Search and keyboard shortcuts follow th
 | Reopen | Pick a closed window from the switcher. If all are hidden, tap the button at the top labeled **Open** with the last window’s name. | Press **Right Shift** to reopen the last closed window, or use the switcher. |
 | Collapse or expand the sidebar | Tap the panel icon at the top left. | Click the panel icon. |
 | Read a collapsed tab name | Press and hold its icon. | Hover over its icon. |
+| Inspect [tags](Tags.md#small-screens) | Tap **+N** or the dot beside a window title. Hold a tab with hidden tags. | Click **+N**. Hover over a collapsed tab or right-click it to keep the list open. |
 | Open or leave the profile | Tap the picture at the bottom left. | Click the picture. |
 
 The switcher appears when the script has created at least two windows. To create one, follow the [two-window instructions](../Documentation.md#multiple-windows).
