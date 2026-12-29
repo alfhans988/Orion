@@ -1710,20 +1710,51 @@ end
 
 -- Sibling ordering keeps each window's search panel, page effects and
 -- tooltip together. Only the affected portion of the stack changes on focus.
-local Switcher, WindowList, SwitcherTween, ReopenButton, LastHidden
+local Switcher, WindowList, ReopenButton, LastHidden
+local SwitcherTween, SwitcherOrigin, SwitcherClosing
 local function LayerWindow(Record, Index)
 	Record.Z = Index
 	Record.Frame.ZIndex = Index
 	if Record.Surface then Record.Surface.ZIndex = Index end
 end
 
-local function HideSwitcher()
-	if not Switcher or not Switcher.Visible then return end
-	if SwitcherTween then
-		SwitcherTween:Cancel()
+local function CancelSwitcherTween()
+	local Previous = SwitcherTween
+	SwitcherTween = nil
+	if Previous then Previous:Cancel() end
+end
+
+local function AnimateSwitcher(Opening, Destination)
+	CancelSwitcherTween()
+	SwitcherClosing = not Opening
+	local Info = Opening and TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+		or TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	local Motion = TweenService:Create(Switcher.Menu, Info, {
+		Position = Destination, GroupTransparency = Opening and 0 or 1
+	})
+	SwitcherTween = Motion
+	Motion.Completed:Once(function(State)
+		if SwitcherTween ~= Motion then return end
 		SwitcherTween = nil
-	end
+		if not Opening and State == Enum.PlaybackState.Completed then Switcher.Visible = false end
+		SwitcherClosing = false
+	end)
+	Motion:Play()
+end
+
+local function HideSwitcher()
+	if not Switcher or not Switcher.Visible or SwitcherClosing then return end
 	ScrollMotion.Stop(WindowList)
+	WindowList.ScrollingEnabled = false
+	AnimateSwitcher(false, SwitcherOrigin)
+end
+
+-- A resize or teardown invalidates the old button position.
+local function ResetSwitcher()
+	if not Switcher or not Switcher.Visible then return end
+	CancelSwitcherTween()
+	ScrollMotion.Stop(WindowList)
+	SwitcherClosing = false
 	Switcher.Visible = false
 end
 
@@ -2549,8 +2580,8 @@ local function ShowSwitcher(Owner, Button)
 			Name = "WindowList", Parent = Menu, Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10)
 		}), {MakeElement("List")})
 		ScrollMotion.Attach(WindowList)
-		AddConnection(Orion:GetPropertyChangedSignal("AbsoluteSize"), HideSwitcher)
-		AddConnection(Switcher.Destroying, HideSwitcher)
+		AddConnection(Orion:GetPropertyChangedSignal("AbsoluteSize"), ResetSwitcher)
+		AddConnection(Switcher.Destroying, ResetSwitcher)
 	end
 	local Area, Count = Orion.AbsoluteSize, 0
 	local Selected = 0
@@ -2564,7 +2595,9 @@ local function ShowSwitcher(Owner, Button)
 					TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
 				})
 				SetChildren(Row, {MakeElement("Padding", 0, 9, 9, 0), MakeElement("Corner", 0, 5)})
-				AddConnection(ClickSignal(Row), function() Target.Handle:Restore() end)
+				AddConnection(ClickSignal(Row), function()
+					if Switcher.Visible and not SwitcherClosing then Target.Handle:Restore() end
+				end)
 				Record.Row = Row
 			end
 			local Row = Record.Row
@@ -2585,21 +2618,19 @@ local function ShowSwitcher(Owner, Button)
 	-- Slide from the button's side without resizing the scroll area during the tween.
 	local Menu = Switcher.Menu
 	local Offset = math.clamp(At.Y + Button.AbsoluteSize.Y / 2 - (Y + Height / 2), -8, 8)
-	Menu.Position = UDim2.fromOffset(X, math.clamp(Y + Offset, 0, math.max(0, Area.Y - Height)))
+	SwitcherOrigin = UDim2.fromOffset(X, math.clamp(Y + Offset, 0, math.max(0, Area.Y - Height)))
+	-- Reversing a close starts at the current position and opacity.
+	if not Switcher.Visible then
+		Menu.Position = SwitcherOrigin
+		Menu.GroupTransparency = 1
+	end
 	Menu.Size = UDim2.fromOffset(Width, Height)
-	Menu.GroupTransparency = 1
+	WindowList.ScrollingEnabled = true
 	WindowList.CanvasSize = UDim2.fromOffset(0, Count * 42)
 	Switcher.ZIndex = #Windows.Stack + 3
 	Switcher.Visible = true
 	ScrollMotion.Set(WindowList, math.clamp(Selected * 42 - (Height - 52) / 2, 0, math.max(0, Count * 42 - Height + 10)))
-	local Opening = TweenService:Create(Menu, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-		Position = UDim2.fromOffset(X, Y), GroupTransparency = 0
-	})
-	SwitcherTween = Opening
-	Opening.Completed:Once(function()
-		if SwitcherTween == Opening then SwitcherTween = nil end
-	end)
-	Opening:Play()
+	AnimateSwitcher(true, UDim2.fromOffset(X, Y))
 end
 
 AddConnection(UserInputService.InputBegan, function(Input, Processed)
@@ -5235,9 +5266,9 @@ do
 		if self.Dead or self.Full or Viewports.Modal or not self:CanRun(true) or not C.Fullscreen
 			or (self.UsingTouch and not C.MobileFullscreen) then return false end
 		self.Record.Settle()
+		ResetSwitcher()
 		FocusWindow(self.Record)
 		EndTouch()
-		HideSwitcher()
 		ScrollMotion.StopUnder(Orion)
 		local Box = UIS:GetFocusedTextBox()
 		if Box and Box:IsDescendantOf(Orion) then Box:ReleaseFocus() end

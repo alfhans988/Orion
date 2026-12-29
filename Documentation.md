@@ -183,7 +183,7 @@ local Preferences = Tools:MakeTab({Name = "Preferences"})
 Preferences:AddToggle({Name = "Show tips", Default = true, Flag = "showTips"})
 ```
 
-Click or tap a window to bring it to the front. When there are two or more windows, tap the **overlapping squares** icon. The window list slides and fades into view. Scroll and select a window to bring it forward, even if it is covered, minimized, or closed. Tap outside the list or press **Esc** to dismiss it. With all windows closed, **Right Shift** reopens the most recently closed window. Each additional press reopens one more.
+Click or tap a window to bring it to the front. When there are two or more windows, tap the **overlapping squares** icon. The window list slides and fades into view. Scroll and select a window to bring it forward, even if it is covered, minimized, or closed. The list slides back toward the icon and fades out when you select a window, tap outside the list, or press **Esc**. With all windows closed, **Right Shift** reopens the most recently closed window. Each additional press reopens one more.
 
 Each window keeps its own position, size, sidebar, active tab, scroll positions, profile, search index, and controls for the current session. Keyboard shortcuts and keybinds go to the focused window. Closing with **×** keeps the window available for restoration and calls its `CloseCallback` once.
 
