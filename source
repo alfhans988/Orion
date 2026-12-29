@@ -578,6 +578,8 @@ local function AddThemeObject(Object, Type)
 	return Object
 end    
 
+local Tags = {}
+
 local function SetTheme()
 	for Name, Type in pairs(OrionLib.ThemeObjects) do
 		for _, Object in pairs(Type) do
@@ -585,6 +587,7 @@ local function SetTheme()
 		end    
 	end
 	for V in pairs(Viewports.All) do V:ApplyTheme() end
+	Tags.ApplyTheme()
 end
 
 function OrionLib:SetTheme(Name)
@@ -900,7 +903,9 @@ function ScrollMotion.Set(Frame, Y)
 	State.Position = State.Output
 end
 
-function ScrollMotion.Attach(Frame, Layer)
+function ScrollMotion.Attach(Frame, Layer, Connect)
+	-- Short-lived lists can own their listeners and release them before the window closes.
+	Connect = Connect or AddConnection
 	Frame.ElasticBehavior = Enum.ElasticBehavior.Never
 	Frame.ScrollingDirection = Enum.ScrollingDirection.Y
 	Frame.Active = true
@@ -957,26 +962,28 @@ function ScrollMotion.Attach(Frame, Layer)
 			FadeEdges(State)
 		end
 	end
-	AddConnection(Frame:GetPropertyChangedSignal("CanvasPosition"), Changed)
+	Connect(Frame:GetPropertyChangedSignal("CanvasPosition"), Changed)
 	for _, Key in ipairs({"Visible", "AbsoluteWindowSize", "AbsoluteCanvasSize", "ScrollingEnabled"}) do
-		AddConnection(Frame:GetPropertyChangedSignal(Key), Refresh)
+		Connect(Frame:GetPropertyChangedSignal(Key), Refresh)
 	end
-	AddConnection(Frame.InputChanged, function(Input)
+	Connect(Frame.InputChanged, function(Input)
 		-- A trackpad can report movement between a wheel event and the
 		-- corresponding canvas change. Keep this hint local to the hovered list.
 		if Input.UserInputType == Enum.UserInputType.MouseWheel then WheelUntil = os.clock() + 0.06 end
 	end)
-	AddConnection(Frame.InputBegan, function(Input)
+	Connect(Frame.InputBegan, function(Input)
 		if Input.UserInputType == Touch or Input.UserInputType == Enum.UserInputType.MouseButton1 then
 			WheelUntil = 0
 			ScrollMotion.Stop(Frame)
 		end
 	end)
-	AddConnection(Frame.Destroying, function()
+	local function Detach()
 		ScrollMotion.Stop(Frame)
 		ScrollStates[Frame] = nil
-	end)
+	end
+	Connect(Frame.Destroying, Detach)
 	Refresh()
+	return Detach
 end
 
 CreateElement("ScrollFrame", function(Color, Width)
@@ -1556,6 +1563,7 @@ local function FocusWindow(Record)
 		-- Captured touches can belong to two different windows simultaneously.
 		if Previous.Viewing and not Previous.Viewing.TouchMode then Previous.Viewing:CancelInput() end
 		Previous.Sidebar.HideTip()
+		Tags.Close(Previous)
 		if Previous.Binding then Previous.Binding:Set(Previous.Binding.Value) end
 		local Field = UserInputService:GetFocusedTextBox()
 		if Field and Field:IsDescendantOf(Previous.Frame) then Field:ReleaseFocus() end
@@ -1585,6 +1593,721 @@ end
 local function AcceptKeys(Record)
 	return not Viewports.Modal and Windows.Active == Record and Record.Ready and Record.Frame.Visible and not Record.Hidden and not Record.Minimized
 		and not (Switcher and Switcher.Visible)
+end
+
+-- Window and tab badges. Each populated title owns one layout clock. The
+-- controller is lazy, so untagged titles keep their original layout and cost.
+do
+	local Text = game:GetService("TextService")
+	local Rows = {}
+	local Row, Tag = {}, {}
+	Row.__index, Tag.__index = Row, Tag
+	local Gap, Inset = 4, 6
+	local Motion = TweenInfo.new(0.19, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+	local Swatches = {
+		Black = Color3.fromRGB(0, 0, 0), White = Color3.fromRGB(255, 255, 255),
+		Yellow = Color3.fromRGB(246, 201, 83), Green = Color3.fromRGB(64, 191, 146),
+		Red = Color3.fromRGB(228, 89, 98), Blue = Color3.fromRGB(83, 151, 239),
+		Orange = Color3.fromRGB(246, 153, 72), Purple = Color3.fromRGB(167, 137, 238)
+	}
+	local function number(Value, Default, Low, High)
+		if type(Value) ~= "number" or Value ~= Value or math.abs(Value) == math.huge then return Default end
+		return math.clamp(Value, Low, High)
+	end
+	local function pixels(Value, Default, Low, High)
+		return math.floor(number(Value, Default, Low, High) + 0.5)
+	end
+	local function title(Value)
+		if type(Value) == "number" then return tostring(Value) end
+		if type(Value) ~= "string" then return "" end
+		return (Value:gsub("%s+", " "):match("^%s*(.-)%s*$"))
+	end
+	local function icon(Value)
+		if type(Value) == "number" then
+			if Value <= 0 or Value ~= math.floor(Value) or Value >= 1e16 then return "" end
+			Value = string.format("%.0f", Value)
+		end
+		if type(Value) ~= "string" then return "" end
+		if Value:match("^[1-9]%d*$") then Value = "rbxassetid://" .. Value end
+		local Asset = GetIcon(Value)
+		if Asset:match("^rbxassetid://[1-9]%d*$") or Asset:match("^rbxasset://.+") then return Asset end
+		return ""
+	end
+	local function color(Value)
+		if typeof(Value) == "Color3" and math.abs(Value.R) < math.huge
+			and math.abs(Value.G) < math.huge and math.abs(Value.B) < math.huge then
+			return Value
+		end
+	end
+	local function resolve(Theme, Value)
+		if type(Value) == "string" then return color(Theme[Value]) or Swatches[Value] end
+		return color(Value)
+	end
+	local function luminance(C)
+		local function channel(V)
+			return V <= 0.04045 and V / 12.92 or ((V + 0.055) / 1.055) ^ 2.4
+		end
+		return 0.2126 * channel(C.R) + 0.7152 * channel(C.G) + 0.0722 * channel(C.B)
+	end
+	local function readable(Back, Front)
+		local A, B = luminance(Back), luminance(Front)
+		if (math.max(A, B) + 0.05) >= 4.5 * (math.min(A, B) + 0.05) then return Front end
+		return A > 0.179 and Swatches.Black or Swatches.White
+	end
+	local function defaults(Base)
+		local Theme = OrionLib.Themes[OrionLib.SelectedTheme]
+		return color(Theme.TagAccent) or Base:Lerp(Theme.Text, 0.14)
+	end
+	function Tag:Colors(Theme, Base)
+		local Accent = resolve(Theme, self.AccentColor) or defaults(Base)
+		local Back = Accent:Lerp(Base, self.Transparency)
+		local Fore = resolve(Theme, self.TitleColor) or readable(Back, color(Theme.TagTitle) or Theme.Text)
+		local Ink = resolve(Theme, self.IconColor) or readable(Back, color(Theme.TagIcon) or Fore)
+		return Accent, Fore, Ink
+	end
+
+	local function measure(S, Size, Font, Width)
+		return Text:GetTextSize(S, Size, Font, Vector2.new(Width or 100000, 100000))
+	end
+	function Tag:Measure()
+		local Label, Image = self.TitleFrame, self.IconFrame
+		Label.Text, Label.TextSize = self.Title, self.TextSize
+		Image.Image = self.Asset
+		Label.Visible, Image.Visible = self.Title ~= "", self.Asset ~= ""
+		self.HasContent = Label.Visible or Image.Visible
+		local Bounds = Label.Visible and measure(self.Title, self.TextSize, Label.Font) or Vector2.new(0, 0)
+		self.TextWidth = Label.Visible and math.ceil(Bounds.X) + 2 or 0
+		self.Picture = Image.Visible and self.IconSize or 0
+		self.Between = Image.Visible and Label.Visible and Gap or 0
+		self.Natural = self.Padding * 2 + self.TextWidth + self.Picture + self.Between
+		self.Tall = math.max(self.Height, math.ceil(Bounds.Y) + 2, self.Picture + 4)
+		self.Corner.CornerRadius = UDim.new(0, self.Radius)
+		self.TagFrame.LayoutOrder = self.LayoutOrder
+		self.LastWidth = nil
+	end
+
+	-- Scale the content as a unit during a width change. Even a long new title
+	-- fits during the first frame. The expanded list wraps it at its normal size.
+	function Tag:Place(Parent, X, Y, W, H, Alpha, Wrap)
+		local Frame = self.TagFrame
+		if not Parent or W < 1 or H < 1 or Alpha <= 0 then
+			Frame.Visible = false
+			return
+		end
+		if Frame.Parent ~= Parent then Frame.Parent = Parent end
+		if self.LastWidth ~= W or self.LastHeight ~= H or self.Wrapped ~= Wrap then
+			self.LastWidth, self.LastHeight, self.Wrapped = W, H, Wrap
+			local Width = Wrap and W or self.Natural
+			local Pad = math.min(self.Padding, math.max(0, (Width - self.Picture - self.Between - 1) / 2))
+			local Height = math.max(H, self.Tall)
+			self.Content.Size = UDim2.fromOffset(Width, Height)
+			self.ContentScale.Scale = math.max(0.001, math.min(1, W / Width, H / Height))
+			self.IconFrame.Size = UDim2.fromOffset(self.Picture, self.Picture)
+			self.IconFrame.Position = UDim2.new(0, Pad, 0.5, 0)
+			local Left = Pad + self.Picture + self.Between
+			self.TitleFrame.TextWrapped = Wrap
+			self.TitleFrame.Position = UDim2.fromOffset(Left, 0)
+			self.TitleFrame.Size = UDim2.fromOffset(math.max(0, Width - Left - Pad), Height)
+			Frame.Size = UDim2.fromOffset(W, H)
+		end
+		Frame.Position = UDim2.fromOffset(X + W / 2, Y)
+		self.Scale.Scale = 0.84 + 0.16 * self.Amount
+		Frame.BackgroundTransparency = 1 - Alpha * (1 - self.CurrentTransparency)
+		self.TitleFrame.TextTransparency, self.IconFrame.ImageTransparency = 1 - Alpha, 1 - Alpha
+		Frame.Visible = true
+	end
+
+	local function listen(Self, Signal, Callback)
+		table.insert(Self.Links, Signal:Connect(Callback))
+	end
+	local function disconnect(Links)
+		for _, Link in ipairs(Links) do Link:Disconnect() end
+		table.clear(Links)
+	end
+
+	-- A single, on-demand overflow list belongs to the window. Overflow tags
+	-- move into it and back. No second copy of a badge, icon or label is made.
+	function Tags.Close(Record, PreviewOnly)
+		local Menu = Record.TagMenu
+		if not Menu or not Menu.Owner or (PreviewOnly and not Menu.Preview) then return end
+		local Owner = Menu.Owner
+		Menu.Owner, Menu.Root.Visible = nil, false
+		ScrollMotion.Stop(Menu.List)
+		for _, Item in ipairs(Owner.Items) do
+			if Item.TagFrame.Parent == Menu.List then
+				Item.TagFrame.Visible = false
+				Item.TagFrame.Parent = Owner.Strip
+			end
+		end
+	end
+
+	local function makeMenu(Record)
+		local Root = SetProps(MakeElement("TFrame"), {
+			Name = "TagMenu", Parent = Record.Frame, Position = UDim2.fromOffset(0, 50),
+			Size = UDim2.new(1, 0, 1, -50), Visible = false, ZIndex = 8
+		})
+		local Dismiss = SetProps(MakeElement("Button"), {
+			Parent = Root, Name = "Dismiss", Size = UDim2.fromScale(1, 1), Active = true, Selectable = false
+		})
+		local Panel = SetProps(MakeElement("RoundFrame", nil, 0, 7), {
+			Name = "Panel", Parent = Root, Active = true, ClipsDescendants = true, ZIndex = 2
+		})
+		local Stroke = SetProps(MakeElement("Stroke"), {Parent = Panel})
+		local Heading = SetProps(MakeElement("Label", "", 13), {
+			Parent = Panel, Name = "Heading", Font = Enum.Font.GothamBold, RichText = false,
+			Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -52, 0, 36),
+			TextTruncate = Enum.TextTruncate.AtEnd
+		})
+		local Close = SetProps(MakeElement("Button"), {
+			Parent = Panel, Name = "Close", Text = "×", TextSize = 22, Font = Enum.Font.Gotham,
+			Position = UDim2.new(1, -40, 0, 0), Size = UDim2.fromOffset(40, 36), Active = true
+		})
+		local List = SetProps(MakeElement("ScrollFrame", nil, 3), {
+			Name = "TagList", Parent = Panel, Position = UDim2.fromOffset(8, 36),
+			Size = UDim2.new(1, -16, 1, -42), ClipsDescendants = true
+		})
+		local Menu = {Root = Root, Panel = Panel, Heading = Heading, List = List,
+			Stroke = Stroke, Close = Close, Dismiss = Dismiss, Links = {}}
+		Record.TagMenu = Menu
+		Menu.Detach = ScrollMotion.Attach(List, nil, function(Signal, Callback)
+			listen(Menu, Signal, Callback)
+		end)
+		local function dismiss() Tags.Close(Record) end
+		listen(Menu, ClickSignal(Close), dismiss)
+		listen(Menu, ClickSignal(Dismiss), dismiss)
+		listen(Menu, Record.Frame:GetPropertyChangedSignal("Size"), function()
+			if Menu.Owner then Menu.Owner:Panel() end
+		end)
+		return Menu
+	end
+
+	function Row:Panel()
+		local Record = self.Record
+		local M = Record.TagMenu
+		if not M or M.Owner ~= self then return end
+		local Window = Record.Frame
+		local Size = Window.Size
+		if (self.Overflow == 0 and not self.MenuExit) or Record.Hidden or Record.Minimized then
+			Tags.Close(Record)
+			return
+		end
+		local Theme = OrionLib.Themes[OrionLib.SelectedTheme]
+		local Left = self.IsTab and math.min(self.RailWidth + 5, math.max(6, Size.X.Offset - 190)) or Inset
+		local W = math.max(1, math.min(306, Size.X.Offset - Left - Inset))
+		local Available = math.max(1, W - 22)
+		local X, Y, Line = 0, 3, 0
+		M.Heading.Text = PlainText(self.Label.Text)
+		M.Heading.TextColor3, M.Close.TextColor3 = Theme.Text, Theme.Text
+		M.Panel.BackgroundColor3, M.Stroke.Color, M.List.ScrollBarImageColor3 = Theme.Second, Theme.Stroke, Theme.Divider
+		for _, Item in ipairs(self.Items) do
+			if Item.Overflow or Item.MenuExit then
+				local Width, H = math.min(Available, Item.Natural), Item.Tall
+				if X > 0 and X + Width > Available then X, Y, Line = 0, Y + Line + Inset, 0 end
+				local Wrap = Item.Natural > Available
+				if Wrap and Item.TextWidth > 0 then
+					local Limit = math.max(1, Width - 2 * Item.Padding - Item.Picture - Item.Between - 2)
+					H = math.max(H, math.ceil(measure(Item.Title, Item.TextSize, Item.TitleFrame.Font, Limit).Y) + 4)
+				end
+				Item.MenuX, Item.MenuY, Item.MenuW, Item.MenuH, Item.Wrap = X, Y + H / 2, Width, H, Wrap
+				X, Line = X + Width + Gap, math.max(Line, H)
+			end
+		end
+		local Canvas = Y + Line + 4
+		local H = math.max(1, math.min(Canvas + 42, Size.Y.Offset - 62))
+		local Top = 6
+		if self.IsTab then
+			local At = self.Host.AbsolutePosition - Window.AbsolutePosition
+			Top = math.clamp(At.Y - 50, 6, math.max(6, Size.Y.Offset - H - 56))
+		end
+		M.Panel.Position, M.Panel.Size = UDim2.fromOffset(Left, Top), UDim2.fromOffset(W, H)
+		M.List.CanvasSize = UDim2.fromOffset(0, Canvas)
+		M.Root.Visible = H >= 46
+		M.Dismiss.Visible = not M.Preview
+	end
+
+	function Row:Open(Preview)
+		local Record = self.Record
+		if self.Dead or self.Overflow == 0 or Record.Hidden or Record.Search.Open or Viewports.Modal then return end
+		local M = Record.TagMenu or makeMenu(Record)
+		local Same = M.Owner == self and M.Preview == Preview
+		Tags.Close(Record)
+		if Same and not Preview then return end
+		if not Preview then FocusWindow(Record) end
+		if Record.Minimized then Record.Handle:Restore() end
+		if self.Overflow == 0 then return end
+		M.Owner, M.Preview = self, Preview
+		ScrollMotion.Set(M.List, 0)
+		self:Panel()
+		self:Paint()
+	end
+
+	local function mix(A, B, T)
+		return A + (B - A) * T
+	end
+	-- Allocate animated widths in order rather than tweening independent
+	-- absolute positions. A shrinking badge yields exactly the space taken
+	-- by its neighbors, even on a reversal midway through a tween.
+	function Row:Paint()
+		if self.Dead then return end
+		local X, Alpha = 0, self.Alpha
+		local M = self.Record.TagMenu
+		local Open = M and M.Owner == self
+		local First
+		for _, Item in ipairs(self.Items) do
+			local Width = math.clamp(Item.Span - Gap, 0, math.max(0, self.Limit - X))
+			if (Item.Overflow or Item.MenuExit) and Open then
+				Item:Place(M.List, Item.MenuX, Item.MenuY, Item.MenuW, Item.MenuH, Item.Amount, Item.Wrap)
+			elseif Width > 0 then
+				Item:Place(self.Strip, X, self.Center, Width, math.min(self.Band, Item.Tall), Item.Amount * Alpha, false)
+			elseif Item.TagFrame.Visible then
+				Item.TagFrame.Visible = false
+			end
+			if Item.Span > 0 then X = X + Item.Span end
+			if not First and Item.Eligible then First = Item end
+		end
+		local More, Extra = self.More, self.Extra
+		local Dots = self.Compact and First ~= nil
+		self.Dot.Visible = Dots
+		if Dots then
+			local Theme = OrionLib.Themes[OrionLib.SelectedTheme]
+			self.Dot.BackgroundColor3 = readable(Theme.Second, First.TagFrame.BackgroundColor3)
+			self.Dot.BackgroundTransparency = 1 - self.DotAlpha
+		end
+		More.Visible = Extra > 0 and Alpha > 0
+		if More.Visible then
+			local Theme = OrionLib.Themes[OrionLib.SelectedTheme]
+			local W = math.max(0, math.min(Extra, self.Limit - X))
+			More.Visible = W >= self.CountWidth
+			More.Position = UDim2.fromOffset(self.Start + X, self.Top)
+			More.Size = UDim2.fromOffset(W, self.Band)
+			More.TextTransparency = 1 - Alpha * math.clamp((W - self.CountWidth) / 5 + 0.2, 0, 1)
+			More.TextColor3 = Theme.Text
+		end
+		if self.Page and not self.Idle and not self.Stack and self.Page.Visible then
+			local End = self.Start + math.max(0, X + Extra - (Extra > 0 and 0 or Gap))
+			local P = math.min(self.Right, End + 9)
+			self.Page.Position = UDim2.fromOffset(P, 1)
+			self.Page.Size = UDim2.fromOffset(math.max(0, self.Right - P), 50)
+		end
+	end
+
+	local function cancel(Self)
+		local Old = Self.Motion
+		Self.Motion = nil
+		if Old then Old:Cancel() end
+	end
+	function Row:Step(T)
+		if self.Dead then return end
+		self.Extra = mix(self.OldExtra, self.NewExtra, T)
+		for _, Item in ipairs(self.Items) do
+			local P = Item.AnimationEnabled and T or 1
+			Item.Amount = mix(Item.FromAmount, Item.ToAmount, P)
+			Item.Span = mix(Item.FromSpan, Item.ToSpan, T)
+			Item.CurrentTransparency = mix(Item.FromTransparency, Item.Transparency, P)
+			if Item.Tinting or T == 1 then
+				Item.TagFrame.BackgroundColor3 = Item.FromBG:Lerp(Item.ToBG, P)
+				Item.TitleFrame.TextColor3 = Item.FromText:Lerp(Item.ToText, P)
+				Item.IconFrame.ImageColor3 = Item.FromInk:Lerp(Item.ToInk, P)
+			end
+		end
+		self:Paint()
+	end
+
+	function Row:Dispose(ParentGone)
+		if self.Dead then return end
+		self.Dead = true
+		cancel(self)
+		disconnect(self.Links)
+		local Record = self.Record
+		local M = Record.TagMenu
+		if M and M.Owner == self then
+			if ParentGone then
+				M.Owner = nil
+				M.Root.Visible = false
+			else
+				Tags.Close(Record)
+			end
+		end
+		Rows[self.Host] = nil
+		if not self.IsTab then Record.HeaderTags = nil end
+		for _, Item in ipairs(self.Items) do
+			Item.Dead, Item.Owner = true, nil
+			if not ParentGone or Item.TagFrame.Parent ~= self.Strip then Item.TagFrame:Destroy() end
+		end
+		table.clear(self.Items)
+		Record.TagRows = Record.TagRows - 1
+		if Record.TagRows == 0 and M then
+			Record.TagMenu = nil
+			disconnect(M.Links)
+			M.Detach()
+			M.Root:Destroy()
+		end
+		if not ParentGone then
+			self.Strip:Destroy()
+			self.More:Destroy()
+			self.Dot:Destroy()
+			if self.IsTab then
+				self.Label.Position, self.Label.Size = self.OriginalAt, self.OriginalSize
+			else
+				Record.Search.LayoutHeader()
+			end
+		end
+	end
+
+	local function before(A, B)
+		if A.Order == B.Order then return A.Index < B.Index end
+		return A.Order < B.Order
+	end
+	function Row:Finish()
+		self:Step(1)
+		local Sort = false
+		for I = #self.Items, 1, -1 do
+			local Item = self.Items[I]
+			Item.MenuExit = nil
+			if Item.Dead then
+				Item.Owner = nil
+				Item.TagFrame:Destroy()
+				table.remove(self.Items, I)
+			elseif Item.Order ~= Item.LayoutOrder then
+				Item.Order, Sort = Item.LayoutOrder, true
+			end
+		end
+		if self.MenuExit then
+			self.MenuExit = false
+			self:Panel()
+			self:Paint()
+		end
+		if #self.Items == 0 and self.Serial > 0 then
+			self:Dispose(false)
+		elseif Sort then
+			table.sort(self.Items, before)
+			self:Plan(true)
+		elseif self.Empty then
+			self.Idle = true
+			if self.IsTab then
+				self.Label.Position, self.Label.Size = self.OriginalAt, self.OriginalSize
+			else
+				self.Record.Search.LayoutHeader()
+			end
+		end
+	end
+
+	local CountWidths = {}
+	local function countWidth(Count)
+		if Count < 1 then return 0 end
+		local Digits = #tostring(Count)
+		if not CountWidths[Digits] then
+			local Width = measure("+" .. string.rep("8", Digits), 11, Enum.Font.GothamBold).X
+			CountWidths[Digits] = math.max(TouchEnabled and 30 or 24, math.ceil(Width) + 8)
+		end
+		return CountWidths[Digits]
+	end
+
+	function Row:Plan(Animate)
+		if self.Dead then return end
+		cancel(self)
+		local Record = self.Record
+		local Theme = OrionLib.Themes[OrionLib.SelectedTheme]
+		local Base = self.IsTab and Theme.Second or Theme.Main
+		local Available, Left, Natural = self.Space, self.Left, self.NameWidth
+		local Count, Total, Tall, Animated = 0, 0, 0, false
+		for _, Item in ipairs(self.Items) do
+			Animated = Animated or Item.AnimationEnabled
+			Item.Eligible = Item.Visible and Item.HasContent and not Item.Dead and Item.Order == Item.LayoutOrder
+			if Item.Eligible then
+				Count = Count + 1
+				Total = Total + Item.Natural + Gap
+				Tall = math.max(Tall, Item.Tall)
+			end
+		end
+		local Leaving = Count == 0 and Animate and not self.Idle and self.Start ~= nil
+		self.Empty, self.Idle = Count == 0, false
+		local Band = self.IsTab and self.Host.Size.Y.Offset or 50
+		local Stack, Below, Micro = false, false, false
+		if Leaving then
+			-- The last badge fades in its old slot. Restore the original title
+			-- geometry only after the exit finishes, including two-line rows.
+			Stack, Band = self.Stack, self.Band
+		elseif self.Page then
+			Stack = not self.Mini and Available < Natural + 108 + Total
+			Band = Stack and 25 or 50
+			self.Page.Visible = not self.Mini
+			self.Page.TextSize = Stack and 12 or 14
+			if Stack then
+				self.Page.Position, self.Page.Size = UDim2.fromOffset(Left, 26), UDim2.fromOffset(Available, 19)
+			end
+			self.Label.Position = UDim2.fromOffset(Left, Stack and 2 or 0)
+		elseif self.Host.Ico.Image == "" then
+			Available, Left = Available + 25, Left - 25
+		end
+		-- A touch row has enough height for a second line without growing the
+		-- sidebar or disturbing its scroll position. Keep the full name above.
+		if self.IsTab and Count > 0 and Band >= 38 and Tall <= 19 and not self.Collapsed
+			and Natural + Inset + Total - Gap > Available and Available >= countWidth(Count) then
+			Below, Band = true, 20
+		end
+		local ButtonWidth = countWidth(Count)
+		local Reserve = self.Page and not self.Mini and not Stack and 90 or 0
+		local Margin = Inset
+		if self.Page and Count > 0 and Available < ButtonWidth + Inset + 24 then
+			-- At the smallest split-screen sizes use a tappable dot instead
+			-- of letting the count push the name underneath a window control.
+			Micro, Margin = true, 1
+			ButtonWidth = math.min(17, math.floor(Available * 0.4))
+		end
+		local MaxTitle = math.max(0, Available - Reserve - ButtonWidth - Margin)
+		local Compact = self.IsTab and (self.Collapsed or (Count > 0 and not Below and MaxTitle < math.min(25, Natural)))
+		if Compact and not self.Collapsed and self.Host.Ico.Image == "" then
+			Left, Available = Left + 6, math.max(0, Available - 6)
+		end
+		local Name = math.min(Natural, (Count == 0 or Compact) and Available or MaxTitle)
+		if Below then Name = Available end
+		local Start = Below and Left or Left + Name + Margin
+		local Limit = math.max(0, Available + Left - Start - Reserve)
+		local Used, Remaining = 0, Count
+		local Fit = not Compact and not Micro
+		local MaxH = Band - 1
+		local Menu = Record.TagMenu
+		self.MenuExit = false
+		for _, Item in ipairs(self.Items) do
+			local Show = false
+			if Item.Eligible and Fit then
+				local After = Remaining - 1
+				local Need = Used + Item.Natural + (After > 0 and Gap + countWidth(After) or 0)
+				Fit = Need <= Limit and Item.Tall <= MaxH
+				if Fit then
+					Show, Remaining = true, After
+					Used = Used + Item.Natural + Gap
+				end
+			end
+			Item.Overflow = Item.Eligible and not Show
+			Item.MenuExit = not Item.Eligible and Animate and Item.AnimationEnabled and Menu
+				and Menu.Owner == self and Item.TagFrame.Parent == Menu.List and Item.Amount > 0
+			if Item.MenuExit then self.MenuExit = true end
+			Item.FromSpan, Item.ToSpan = Item.Span, Show and Item.Natural + Gap or 0
+			Item.FromAmount, Item.ToAmount = Item.Amount, Item.Eligible and 1 or 0
+			Item.FromTransparency = Item.CurrentTransparency
+			Item.ToBG, Item.ToText, Item.ToInk = Item:Colors(Theme, Item.Overflow and Theme.Second or Base)
+			Item.FromBG = Item.Fresh and Item.ToBG or Item.TagFrame.BackgroundColor3
+			Item.FromText = Item.Fresh and Item.ToText or Item.TitleFrame.TextColor3
+			Item.FromInk = Item.Fresh and Item.ToInk or Item.IconFrame.ImageColor3
+			Item.Tinting = Item.Fresh or Item.FromBG ~= Item.ToBG or Item.FromText ~= Item.ToText or Item.FromInk ~= Item.ToInk
+			Item.Fresh = false
+		end
+		self.Stack, self.Compact, self.Overflow = Stack, Compact, Remaining
+		if not Leaving then
+			self.Top, self.Band = Below and 18 or (Stack and 1 or 0), Band
+			self.Start, self.Center, self.Right = Start, Band / 2, Left + Available
+			self.Limit = math.max(0, self.Right - self.Start)
+			self.Strip.Position = UDim2.fromOffset(self.Start, self.Top)
+			self.Strip.Size = UDim2.fromOffset(self.Limit, Band)
+			if self.IsTab then self.Label.Position = UDim2.fromOffset(Left, 0) end
+			self.Label.Size = UDim2.fromOffset(Name, Below and 18 or Band)
+		end
+		self.OldExtra, self.NewExtra = self.Extra, Compact and 0 or (Micro and ButtonWidth or countWidth(Remaining))
+		if Remaining > 0 then
+			self.More.Text = Micro and "•" or "+" .. Remaining
+			self.CountWidth = math.max(1, self.NewExtra - 5)
+		end
+		self:Panel()
+		if not Animated or not Animate or Record.Hidden or OrionLib.AnimationsEnabled == false
+			or (self.IsTab and (Record.Minimized or (self.Collapsed and not (Menu and Menu.Owner == self)))) then
+			self:Finish()
+			return
+		end
+		self.Clock.Value = 0
+		self:Step(0)
+		local Next = TweenService:Create(self.Clock, Motion, {Value = 1})
+		self.Motion = Next
+		Next.Completed:Once(function(State)
+			if self.Motion ~= Next or State ~= Enum.PlaybackState.Completed then return end
+			self.Motion = nil
+			self:Finish()
+		end)
+		Next:Play()
+	end
+
+	function Row:Fit(Left, Space, NameWidth, Mini, Page)
+		Space = math.max(0, Space)
+		if self.Space == Space and self.Left == Left and self.NameWidth == NameWidth and self.Mini == Mini then return end
+		self.Page, self.Left, self.Space, self.NameWidth, self.Mini = Page, Left, Space, NameWidth, Mini
+		if self.Serial > 0 then self:Plan(false) end
+	end
+	function Row:Sidebar(W, Fade, Move)
+		local Host = self.Host
+		self.Alpha = (1 - Fade) * (1 - (self.Hover and 0 or Host.Ico.ImageTransparency * 0.32))
+		self.DotAlpha = self.Alpha + Fade
+		local Collapsed = Fade >= 1
+		if not Collapsed and Host.Ico.Image == "" then
+			self.Dot.Position = UDim2.new(0, 9, 0.5, 0)
+		else
+			self.Dot.Position = UDim2.new(0, 31 + 7 * Move, 0.5, -7)
+		end
+		local State = self.Collapsed ~= Collapsed
+		self.Collapsed, self.RailWidth = Collapsed, W
+		if self.Caption ~= self.Label.Text then
+			self.Caption = self.Label.Text
+			self.NameWidth = math.ceil(measure(PlainText(self.Caption), 14, Enum.Font.GothamBlack).X) + 2
+			State = true
+		end
+		local Space = math.max(0, W - 41)
+		if State or self.Space ~= Space then
+			self.Left, self.Space = 35, Space
+			if self.Serial > 0 then self:Plan(false) end
+		else
+			self:Paint()
+		end
+	end
+
+	local function createRow(Record, Host, Label, IsTab)
+		local Self = setmetatable({
+			Host = Host, Label = Label, Record = Record, IsTab = IsTab,
+			OriginalAt = Label.Position, OriginalSize = Label.Size,
+			Alpha = 1, Extra = 0, CountWidth = 0, Serial = 0, Items = {}, Links = {}
+		}, Row)
+		Rows[Host] = Self
+		Record.TagRows = (Record.TagRows or 0) + 1
+		Self.Strip = SetProps(MakeElement("TFrame"), {
+			Parent = Host, Name = "Tags", ClipsDescendants = true
+		})
+		Self.Clock = Create("NumberValue", {Parent = Self.Strip, Name = "TagProgress", Value = 1})
+		Self.More = SetProps(MakeElement("Button"), {
+			Name = "TagOverflow", Parent = IsTab and Host or Record.Frame, ZIndex = IsTab and 3 or 6,
+			Font = Enum.Font.GothamBold, TextSize = 11, Active = true, Visible = false
+		})
+		Self.Dot = SetProps(MakeElement("RoundFrame", nil, 1, 0), {
+			Parent = Host, Name = "TagDot", Visible = false, Size = UDim2.fromOffset(6, 6),
+			AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 2
+		})
+		local function refresh()
+			if IsTab then
+				Self:Sidebar(Record.Sidebar.TagGeometry())
+			else
+				Record.Search.LayoutHeader()
+			end
+		end
+		listen(Self, Self.Clock:GetPropertyChangedSignal("Value"), function()
+			if Self.Motion then Self:Step(Self.Clock.Value) end
+		end)
+		listen(Self, ClickSignal(Self.More), function() Self:Open(false) end)
+		listen(Self, Host.Destroying, function() Self:Dispose(true) end)
+		if IsTab then
+			listen(Self, Host.InputBegan, function(Input)
+				if Input.UserInputType == Enum.UserInputType.MouseButton2 then Self:Open(false) end
+			end)
+			listen(Self, Label:GetPropertyChangedSignal("Text"), refresh)
+			listen(Self, Host.MouseEnter, function() Self.Hover = true refresh() end)
+			listen(Self, Host.MouseLeave, function() Self.Hover = false refresh() end)
+		else
+			Record.HeaderTags = Self
+			local function fade()
+				Self.Alpha = 1 - Label.TextTransparency
+				Self:Paint()
+			end
+			listen(Self, Label:GetPropertyChangedSignal("TextTransparency"), fade)
+			Self.Alpha = 1 - (Label.TextTransparency or 0)
+		end
+		refresh()
+		return Self
+	end
+
+
+	local function paintValue(V)
+		if type(V) == "string" and V ~= "" then return V end
+		return color(V)
+	end
+	local Properties = {
+		Title = title, Icon = function(V) return icon(V) ~= "" and V or nil end,
+		IconSize = function(V) return pixels(V, 12, 6, 36) end,
+		Height = function(V) return pixels(V, 18, 12, 44) end,
+		TextSize = function(V) return pixels(V, 11, 9, 26) end,
+		Radius = function(V) return pixels(V, 5, 0, 100) end,
+		Padding = function(V) return pixels(V, 6, 0, 32) end,
+		LayoutOrder = function(V) return pixels(V, 0, -1000000, 1000000) end,
+		Transparency = function(V) return number(V, 0, 0, 1) end,
+		AccentColor = paintValue, TitleColor = paintValue, IconColor = paintValue
+	}
+	local function update(Self, Key, Value)
+		if Self.Dead or Self[Key] == Value then return Self end
+		Self[Key] = Value
+		local Owner = Self.Owner
+		if Key == "LayoutOrder" then
+			Self.TagFrame.LayoutOrder = Value
+			-- Shrink out of the old slot before entering the new one.
+			if not Self.AnimationEnabled or Self.Span == 0 then
+				Self.Order = Value
+				table.sort(Owner.Items, before)
+			end
+		elseif Key ~= "Visible" and Key ~= "Transparency" and not Key:find("Color") then
+			if Key == "Icon" then Self.Asset = icon(Value) end
+			Self:Measure()
+		end
+		Owner:Plan(Self.AnimationEnabled)
+		return Self
+	end
+	for Key, Normalize in pairs(Properties) do
+		Tag["Set" .. Key] = function(Self, Value)
+			return update(Self, Key, Normalize(Value))
+		end
+	end
+	function Tag:Show() return update(self, "Visible", true) end
+	function Tag:Hide() return update(self, "Visible", false) end
+	function Tag:Destroy()
+		if self.Dead then return end
+		self.Visible, self.Dead = false, true
+		self.Owner:Plan(self.AnimationEnabled)
+	end
+
+	function Tags.Add(Record, Host, Label, Config, IsTab)
+		if not Host.Parent or not OrionLib:IsRunning() then return end
+		local C = type(Config) == "table" and Config or {}
+		local Owner = Rows[Host] or createRow(Record, Host, Label, IsTab)
+		Owner.Serial = Owner.Serial + 1
+		local Self = setmetatable({
+			Owner = Owner, Index = Owner.Serial, Amount = 0, Span = 0, Fresh = true,
+			Visible = C.Visible ~= false, AnimationEnabled = C.AnimationEnabled ~= false
+		}, Tag)
+		for Key, Normalize in pairs(Properties) do Self[Key] = Normalize(C[Key]) end
+		if C.Title == nil and C.Icon == nil then Self.Title = "Tag" end
+		Self.Asset, Self.Order, Self.CurrentTransparency = icon(Self.Icon), Self.LayoutOrder, Self.Transparency
+		local Frame = SetProps(MakeElement("RoundFrame", nil, 0, Self.Radius), {
+			Name = "Tag", Parent = Owner.Strip, Visible = false, AnchorPoint = Vector2.new(0.5, 0.5)
+		})
+		Self.TagFrame, Self.Corner = Frame, Frame.UICorner
+		Self.Scale = Create("UIScale", {Parent = Frame, Scale = 1})
+		Self.Content = SetProps(MakeElement("TFrame"), {
+			Parent = Frame, Name = "Content", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5)
+		})
+		Self.ContentScale = Create("UIScale", {Parent = Self.Content, Scale = 1})
+		Self.IconFrame = SetProps(MakeElement("Image", ""), {
+			Parent = Self.Content, Name = "Icon", AnchorPoint = Vector2.new(0, 0.5), ScaleType = Enum.ScaleType.Fit
+		})
+		Self.TitleFrame = SetProps(MakeElement("Label", "", Self.TextSize), {
+			Parent = Self.Content, Name = "Title", Font = Enum.Font.GothamBold, RichText = false,
+			TextXAlignment = Enum.TextXAlignment.Center
+		})
+		Self:Measure()
+		table.insert(Owner.Items, Self)
+		table.sort(Owner.Items, before)
+		Owner:Plan(Self.AnimationEnabled)
+		return Self
+	end
+
+	function Tags.Sidebar(Tab, W, Fade, Move)
+		local Owner = Rows[Tab]
+		if Owner then Owner:Sidebar(W, Fade, Move) end
+	end
+	function Tags.Overflow(Tab)
+		local Owner = Rows[Tab]
+		if Owner and Owner.Overflow > 0 then return Owner end
+	end
+	function Tags.ApplyTheme()
+		for _, Owner in pairs(Rows) do Owner:Plan(true) end
+	end
+	function Tags.Cleanup()
+		for _, Owner in pairs(Rows) do Owner:Dispose(true) end
+	end
+	AddConnection(Orion.Destroying, Tags.Cleanup)
 end
 
 local function UpdateReopen()
@@ -1700,6 +2423,7 @@ AddConnection(UserInputService.InputBegan, function(Input, Processed)
 		if Input.KeyCode == Enum.KeyCode.Escape then HideSwitcher() end
 		return
 	end
+	if Input.KeyCode == Enum.KeyCode.Escape and Windows.Active then Tags.Close(Windows.Active) end
 	if Kind == Touch or Kind == Enum.UserInputType.MouseButton1 or Kind == Enum.UserInputType.MouseButton2 then
 		local P = Input.Position
 		for I = #Windows.Stack, 1, -1 do
@@ -1806,6 +2530,10 @@ local function MakeSearch(Window, WindowName, Drag, Tabs, Record)
 			Caption = WindowName.Text
 			CaptionWidth = TextService:GetTextSize(PlainText(Caption), 20, WindowName.Font, Vector2.new(5000, 50)).X
 		end
+		if Record.HeaderTags then
+			Record.HeaderTags:Fit(Left, Space, math.ceil(CaptionWidth) + 2, Minimized, PageTitle)
+			if Record.HeaderTags and not Record.HeaderTags.Idle then return end
+		end
 		local Width = CaptionWidth
 		local Stack = not Minimized and Space < Width + 108
 		WindowName.TextTruncate = Enum.TextTruncate.AtEnd
@@ -1842,6 +2570,7 @@ local function MakeSearch(Window, WindowName, Drag, Tabs, Record)
 		if Open then
 			Search.Stop()
 			Record.Sidebar.HideTip()
+			Tags.Close(Record)
 			EndTouch(Window)
 			Toggle.Size = UDim2.fromOffset(44, 44)
 			Mask.Visible, Dismiss.Visible, Panel.Visible = true, true, true
@@ -2336,6 +3065,7 @@ local function MakePages(Window, Sidebar, Button, ProfileRing, SidebarWidth, Sea
 		end
 		AddConnection(ClickSignal(Tab), function(Input)
 			if Record.Sidebar.Consume(Input) then return end
+			Tags.Close(Record)
 			if Disposed or Desired == Page or not Window.Visible or not Sidebar.Visible then return end
 			Pending = nil
 			LastTab, Desired = Page, Page
@@ -2399,11 +3129,20 @@ local function MakeSidebar(Record, Sidebar, Tabs, Viewport, Initial)
 	end
 
 	function Rail.HideTip()
+		Tags.Close(Record, true)
 		Tip.Visible = false
 		Press, ActiveTip = nil, nil
 	end
-	local function ShowTip(Tab)
-		if not Rail.Collapsed or Motion or Record.Hidden or Record.Minimized or Record.Search.Open then return end
+	local function ShowTip(Tab, Held)
+		if Motion or Record.Hidden or Record.Minimized or Record.Search.Open then return end
+		local Badges = Tags.Overflow(Tab)
+		if Badges and (Held or Badges.Compact) then
+			if not Held and Record.TagMenu and Record.TagMenu.Owner and not Record.TagMenu.Preview then return end
+			ActiveTip = Tab
+			Badges:Open(not Held)
+			return
+		end
+		if not Rail.Collapsed then return end
 		local Name = PlainText(Tab.Title.Text)
 		local At = Tab.AbsolutePosition - Window.AbsolutePosition
 		local Size = TextService:GetTextSize(Name, 13, Tip.Font, Vector2.new(math.max(1, Width - 92), Height))
@@ -2438,6 +3177,7 @@ local function MakeSidebar(Record, Sidebar, Tabs, Viewport, Initial)
 		local Alpha = Tab.Ico.ImageTransparency
 		Tab.Title.TextTransparency = Alpha + (1 - Alpha) * Fade
 		Tab.Title.Visible = Fade < 1
+		Tags.Sidebar(Tab, Expanded, Fade, Move)
 		Tab.Ico.Position = UDim2.new(0, 10 + 7 * Move, 0.5, 0)
 		if Row.Initial then
 			Row.Initial.Visible = P > 0
@@ -2470,7 +3210,11 @@ local function MakeSidebar(Record, Sidebar, Tabs, Viewport, Initial)
 		Rail.HideTip()
 		Width, Height = W, H
 		Expanded = math.max(52, math.min(150, math.floor(W * 0.30)))
+		LastProgress = nil
 		Draw()
+	end
+	function Rail.TagGeometry()
+		return Expanded, math.min(1, Blend.Value / 0.2), math.max(0, (Blend.Value - 0.2) / 0.8)
 	end
 	function Rail.Register(Tab)
 		local Row = {Tab = Tab}
@@ -2500,12 +3244,12 @@ local function MakeSidebar(Record, Sidebar, Tabs, Viewport, Initial)
 		end)
 		if TouchEnabled then
 			AddConnection(Tab.InputBegan, function(Input)
-				if not Rail.Collapsed or Input.UserInputType ~= Touch then return end
+				if Input.UserInputType ~= Touch or (not Rail.Collapsed and not Tags.Overflow(Tab)) then return end
 				local Token = {Start = Input.Position, Input = Input}
 				Press, Suppressed = Token, nil
 				task.delay(0.46, function()
 					if Press ~= Token or not Tab.Parent or Input.UserInputState == Enum.UserInputState.End or Input.UserInputState == Enum.UserInputState.Cancel then return end
-					ShowTip(Tab)
+					ShowTip(Tab, true)
 					if ActiveTip == Tab then Suppressed = Input end
 				end)
 			end)
@@ -2519,6 +3263,7 @@ local function MakeSidebar(Record, Sidebar, Tabs, Viewport, Initial)
 		Collapsed = Collapsed == true
 		if Rail.Collapsed == Collapsed then return end
 		Rail.HideTip()
+		Tags.Close(Record)
 		Rail.Collapsed = Collapsed
 		if Motion then Motion:Cancel() end
 		local Target = Collapsed and 1 or 0
@@ -2536,7 +3281,7 @@ local function MakeSidebar(Record, Sidebar, Tabs, Viewport, Initial)
 	end
 	AddConnection(Blend:GetPropertyChangedSignal("Value"), Draw)
 	AddConnection(ClickSignal(Button), function() Rail.Set(not Rail.Collapsed) end)
-	AddConnection(ClickSignal(Switch), function() ShowSwitcher(Record, Switch) end)
+	AddConnection(ClickSignal(Switch), function() Tags.Close(Record) ShowSwitcher(Record, Switch) end)
 	AddConnection(Window.Destroying, function()
 		Press = nil
 		if Motion then Motion:Cancel() end
@@ -2792,6 +3537,7 @@ local function ManageWindow(Record, Config, Title, Drag, Sidebar, Line, Viewport
 	end)
 
 	local function PauseInput()
+		Tags.Close(Record)
 		if Viewports.Modal and Viewports.Modal.Record == Record then Viewports.Modal:ExitFullscreen(true) end
 		EndTouch(Window)
 		Rail.HideTip()
@@ -4982,6 +5728,9 @@ function OrionLib:MakeWindow(WindowConfig)
 		LoadSequenceText:Destroy()
 	end 
 
+	function TabFunction:Tag(Config)
+		return Tags.Add(Record, MainWindow.TopBar, WindowName, Config, false)
+	end
 	function TabFunction:MakeTab(TabConfig)
 		TabConfig = TabConfig or {}
 		TabConfig.Name = TabConfig.Name or "Tab"
@@ -6097,8 +6846,11 @@ function OrionLib:MakeWindow(WindowConfig)
 				}), "Text")
 			})
 		end
-		return ElementFunction   
-	end  
+		function ElementFunction:Tag(Config)
+			return Tags.Add(Record, TabFrame, TabFrame.Title, Config, true)
+		end
+		return ElementFunction
+	end
 	
 	if WindowConfig.IntroEnabled then LoadSequence() end
 	if not OrionLib:IsRunning() then return TabFunction end
@@ -6115,6 +6867,7 @@ function OrionLib:MakeWindow(WindowConfig)
 end   
 
 function OrionLib:Destroy()
+	Tags.Cleanup()
 	Viewports.Cleanup()
 	EndTouch()
 	Orion:Destroy()
