@@ -38,7 +38,6 @@ Run the client script. In Studio, press **Play**. Tap **Alerts** on the Home tab
 
 | To do this | Start here |
 | --- | --- |
-| Try the Dynamic Island | Run the [ten examples](examples/Island.luau) with the [setup instructions](docs/Island.md#run-the-demo). Tap the pill for an action, hold for controls or tap the bubble to switch activities. |
 | Try six interactive controls | Run the [Tracker and Gallery example](docs/Components.md#working-example). Select groups, set a range, update a progress ring, plot values, confirm a reset and swipe through images. |
 | Arrange two windows | Drag a title to an edge to [snap the window](Documentation.md#window-previews-and-snapping). Tap the overlapping squares to see previews. |
 | Add a status badge | Try the [window and tab tags demo](docs/Tags.md#working-example). Tap **+N** to see tags that do not fit. |
@@ -55,7 +54,6 @@ Run the client script. In Studio, press **Play**. Tap **Alerts** on the Home tab
 | --- | --- |
 | [source](source) | The library. Load it once per client and keep the returned handle. |
 | [Documentation.md](Documentation.md) | Setup, component examples, options, methods and callbacks. |
-| [Dynamic Island](docs/Island.md) | Window controls, live activities, timers, progress, custom panels and the [demo script](examples/Island.luau). |
 | [Interactive components](docs/Components.md) | Multi-select dropdowns, range sliders, graphs, circular progress, dialogs and image carousels. |
 | [Tags](docs/Tags.md) | Status badges, icons, live updates and theme colors. |
 | [Controls](docs/Controls.md) | Phone, tablet, mouse and keyboard instructions. |

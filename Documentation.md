@@ -12,7 +12,6 @@ Orion keeps the original dark-gray window and sidebar. Touch controls turn on au
 | Navigate | [Touch controls](#mobile-controls) · [Profile and avatar](#profile-avatar) · [Scrolling](#smooth-scrolling) · [Search](#universal-search) |
 | Build the layout | [Window](#creating-a-window) · [Multiple windows](#multiple-windows) · [Sidebar](#collapsible-sidebar) · [Tab](#creating-a-tab) · [Tags](#tags) · [Section](#creating-a-section) |
 | Arrange windows | [Previews and snapping](#window-previews-and-snapping) · [Two-window dashboard example](docs/Components.md#working-example) |
-| Use the [Dynamic Island](#dynamic-island) | [Setup](docs/Island.md) · [Activities](docs/Island.md#activity-options) · [Templates](docs/Island.md#expanded-templates) · [Methods](docs/Island.md#methods) · [Ten examples](examples/Island.luau) |
 | Build a dashboard | [Multi-select](docs/Components.md#multi-select-dropdown) · [Range slider](docs/Components.md#dual-handle-range-slider) · [Graph](docs/Components.md#interactive-graph) · [Circular progress](docs/Components.md#circular-progress) · [Confirmation dialogs](docs/Components.md#confirmation-dialogs) · [Image carousel](docs/Components.md#image-carousel) |
 | Display information | [Label](#creating-a-label) · [Paragraph](#creating-a-paragraph) · [Notification](#notifying-the-user) |
 | Add controls | [Button](#creating-a-button) · [Toggle](#creating-a-checkbox-toggle) · [Color picker](#creating-a-color-picker) · [Slider](#creating-a-slider) · [Text input](#creating-an-adaptive-input) · [Keybind](#creating-a-keybind) · [Dropdown](#creating-a-dropdown-menu) |
@@ -241,12 +240,6 @@ Keep `PremiumOnly = false` for an interactive tab. Setting it to `true` disables
 Call `Window:Tag({Title = "BETA", AccentColor = "Yellow"})` beside a window title or `Tab:Tag({Title = "NEW", Icon = "star"})` beside a tab name. Each call returns an independent handle. Keep it to update the content, change the order, hide the badge or destroy it.
 
 See the [working example](docs/Tags.md#working-example), [properties](docs/Tags.md#properties), [methods](docs/Tags.md#methods) and [theme example](docs/Tags.md#colors-and-themes). On small screens, tap **+N** to see additional tags.
-
-## Dynamic Island
-
-Add `Island = true` to a window configuration or call `Window:SetIsland({ShowTab = true})` on an existing window. Tap the pill to hide or restore that window. Hold it for **Open**, **Minimize** and **Close**. Omit the option to keep the usual interface.
-
-Use `OrionLib.Island:Activity({ID = "sync", SmallIcon = "check", SmallTitle = "Saved"})` for an independent activity. Keep its handle to change the content, show an expanded panel or remove it. See the [complete guide](docs/Island.md), [demo instructions](docs/Island.md#run-the-demo) and [example script](examples/Island.luau).
 
 ## Creating a Section
 
