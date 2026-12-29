@@ -203,7 +203,7 @@ By default, calling `MakeWindow` again with the same name returns and focuses th
 
 Open the overlapping squares menu to see a miniature of each window. Orion takes a snapshot as a row comes into view. Previews omit text entry fields and represent 3D views with a box icon. Tap a row to restore and focus that window.
 
-Drag a title to a screen edge. Release when the outline shows the area you want, or move away to cancel. Drag the title away to return to the previous size. The resize grip also releases the window. Set `WindowSnapping = false` in `MakeWindow` to disable snapping for that window.
+Drag a title to a screen edge and release when the outline shows the area you want. A snapped window keeps its size while you drag it. Release away from the edges to keep that size and move freely, or release over another outline to snap there. Use the bottom-right grip to resize. To restore the original size and position, call `Window:Unsnap()` while the window is still snapped. Set `WindowSnapping = false` in `MakeWindow` to disable snapping for that window.
 
 | Call | Effect |
 | --- | --- |

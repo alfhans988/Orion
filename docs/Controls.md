@@ -10,7 +10,7 @@ Tap or click the window you want to use. Search and keyboard shortcuts follow th
 | --- | --- | --- |
 | Move a window | Drag the title area. | Drag the title area with the left button. |
 | Snap a window | Drag its title to an edge and release when the outline appears. | Drag the title to an edge and release over the target. |
-| Release a snapped window | Drag the title back toward the center or use the resize grip. | Use the same gesture. |
+| Move a snapped window | Drag the title toward the center and release when the outline disappears. The window keeps its size. | Drag the title the same way. Use the bottom-right grip to resize. |
 | Resize | Drag the diagonal grip at the bottom right. | Drag the same grip. |
 | Switch windows | Tap the overlapping squares beside search and select a window. | Click a window or pick it from the overlapping squares menu. |
 | Minimize or restore | Tap the minus button or the restore icon in its place. | Click the same button. |

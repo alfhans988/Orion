@@ -3927,6 +3927,13 @@ local function ManageWindow(Record, Config, Title, Drag, Sidebar, Line, Viewport
 		return Window.Position.X.Offset, Window.Position.Y.Offset
 	end
 	local Start, OriginX, OriginY, StartW, StartH, Free
+	local function DragTo(Left, Top)
+		X, Y = Left, Top
+		local Rect = Target()
+		X, Y = Rect.X, Rect.Y
+		Window.Position = UDim2.fromOffset(X, Y)
+		Record.SyncPosition(X, Y)
+	end
 	AddDragInput(Drag, function(Input)
 		OriginX, OriginY = Begin()
 		Free = Previous or {X, Y, Record.Placed}
@@ -3936,24 +3943,27 @@ local function ManageWindow(Record, Config, Title, Drag, Sidebar, Line, Viewport
 		local Field = UserInputService:GetFocusedTextBox()
 		if Field and Field:IsDescendantOf(Window) then return end
 		local Delta = Input.Position - Start
-		if Edge then
-			if math.abs(Delta.X) + math.abs(Delta.Y) < 6 then return end
-			-- Keep the grabbed part of the title under the pointer as the window detaches.
-			local Anchor = math.clamp((Start.X - Window.AbsolutePosition.X) / math.max(1, Window.AbsoluteSize.X), 0, 1)
-			Edge, Previous, Record.Placed = nil, nil, true
-			Fit()
-			OriginX = Start.X - Orion.AbsolutePosition.X - Anchor * Window.AbsoluteSize.X
+		local Moved = math.abs(Delta.X) + math.abs(Delta.Y) >= 6
+		if Edge and not Moved then
+			DragTo(OriginX, OriginY)
+		else
+			if not Edge then Record.Placed = true end
+			DragTo(OriginX + Delta.X, OriginY + Delta.Y)
 		end
-		X, Y, Record.Placed = OriginX + Delta.X, OriginY + Delta.Y, true
-		local Rect = Target()
-		X, Y = Rect.X, Rect.Y
-		Window.Position = UDim2.fromOffset(X, Y)
-		Record.SyncPosition(X, Y)
-		if math.abs(Delta.X) + math.abs(Delta.Y) >= 6 then ShowTarget(NearEdge(Input)) else ShowTarget(nil) end
+		ShowTarget(Moved and NearEdge(Input) or nil)
 	end, function(_, Cancelled)
 		local Side = Candidate
 		ShowTarget(nil)
-		if not Cancelled and Side and not Record.Hidden and not Record.Minimized then Dock(Side, Free) end
+		if Cancelled then
+			if Edge then DragTo(OriginX, OriginY) end
+		elseif Side and not Record.Hidden and not Record.Minimized then
+			Dock(Side, Free)
+		elseif Edge and (X ~= OriginX or Y ~= OriginY) then
+			-- Only a free drop adopts the tile size. Moving straight to another
+			-- edge keeps the original geometry available to Unsnap().
+			RequestedW, RequestedH = Width, Height
+			Edge, Previous, Record.Placed = nil, nil, true
+		end
 		Free = nil
 	end)
 	AddDragInput(Grip, function(Input)
