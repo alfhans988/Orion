@@ -65,7 +65,7 @@ The root file named `test` is a separate legacy script. You only need `source` t
 
 Keep `SaveConfig = false` in a standard LocalScript. [Flags](Documentation.md#how-flags-work) still work in memory. The [HTTP-enabled loader](Documentation.md#updating-an-existing-script) can fetch the latest icon list and load [optional analytics](Documentation.md#usage-analytics). Native clients have a bundled icon list.
 
-Orion uses the [Fluent icon catalog](https://github.com/dawid-scripts/Fluent/blob/master/src/Icons.lua).
+Orion [preloads](Documentation.md#icons) the full [Fluent icon catalog](https://github.com/dawid-scripts/Fluent/blob/master/src/Icons.lua) and built-in images once per library load. The first launch may take longer and use more data.
 
 ## Contributors
 

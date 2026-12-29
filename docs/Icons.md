@@ -2,11 +2,11 @@
 
 [Home](../README.md) · [How icons load](../Documentation.md#icons) · [Fix a blank icon](Troubleshooting.md#an-icon-is-blank) · [A–Z index](#browse-by-name)
 
-Choose a name and copy it into your configuration. Both `Icon = "home"` and `Icon = "lucide-home"` display the same image. You can also use a Roblox image asset ID.
+Orion [preloads all 818 icons](../Documentation.md#icons) automatically. Both `Icon = "home"` and `Icon = "lucide-home"` display the same image. You can also use a Roblox image asset ID.
 
 | Where it appears | What to set |
 | --- | --- |
-| Tab, button or 3D viewport | `Icon = "home"` |
+| Tab, tag, button or 3D viewport | `Icon = "home"` |
 | Window title | `ShowIcon = true` and `Icon = "settings"` |
 | Intro | `IntroEnabled = true` and `IntroIcon = "star"` |
 | Notification | `Image = "bell"` |

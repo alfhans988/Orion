@@ -8,28 +8,46 @@ local HttpService = game:GetService("HttpService")
 local TouchEnabled = UserInputService.TouchEnabled
 local Touch = Enum.UserInputType.Touch
 
+-- Use the same image IDs for preloading and rendering Orion controls.
+local OrionImages = {
+	Window = "rbxassetid://8834748103",
+	Close = "rbxassetid://7072725342",
+	Minimize = "rbxassetid://7072719338",
+	Restore = "rbxassetid://7072720870",
+	Notification = "rbxassetid://4384403532",
+	Button = "rbxassetid://3944703587",
+	Check = "rbxassetid://3944680095",
+	Dropdown = "rbxassetid://7072706796",
+	ScrollBar = "rbxassetid://7445543667",
+	ColorMap = "rbxassetid://4155801252",
+	ColorCursor = "http://www.roblox.com/asset/?id=4805639000",
+	Headshot = "rbxthumb://type=AvatarHeadShot&id=" .. LocalPlayer.UserId .. "&w=420&h=420",
+	HeadshotMask = "rbxassetid://4031889928",
+	Locked = "rbxassetid://3610239960",
+	Premium = "rbxassetid://4483345875",
+	Home = "rbxassetid://4483345998", -- Classic tab icon used in the examples.
+}
+
 -- Resolve Fluent's Lucide IDs before creating any Orion UI. Each library
 -- instance shares this catalog across its windows, including the intro.
 local Icons = {}
 do
-	-- Live catalog for the existing HTTP-enabled loader.
-	local function ReadFluent()
-		if RunService:IsStudio() or type(loadstring) ~= "function" then return end
-		local URL = "https://raw.githubusercontent.com/dawid-scripts/Fluent/refs/heads/master/src/Icons.lua"
-		local Ready, Body, Finished
-		local function Finish(Text)
+	-- Let a slow request finish in the background without blocking startup indefinitely.
+	local function AwaitStartup(Seconds, Request)
+		local Ready, Value, Finished
+		local function Finish(Result)
 			if Finished then return end
-			Finished, Body = true, Text
+			Finished, Value = true, Result
 			if Ready then Ready:Fire() end
 		end
 		task.spawn(function()
-			local OK, Result = pcall(function() return game:HttpGet(URL) end)
+			local OK, Result = pcall(Request)
 			Finish(OK and Result or nil)
 		end)
 		if not Finished then
 			Ready = Instance.new("BindableEvent")
 			local Timer
-			Timer = task.delay(3, function()
+			Timer = task.delay(Seconds, function()
 				Timer = nil
 				Finish(nil)
 			end)
@@ -37,7 +55,14 @@ do
 			if Timer then task.cancel(Timer) end
 			Ready:Destroy()
 		end
-		return Body
+		return Value
+	end
+
+	-- Live catalog for the existing HTTP-enabled loader.
+	local function ReadFluent()
+		if RunService:IsStudio() or type(loadstring) ~= "function" then return end
+		local URL = "https://raw.githubusercontent.com/dawid-scripts/Fluent/refs/heads/master/src/Icons.lua"
+		return AwaitStartup(3, function() return game:HttpGet(URL) end)
 	end
 
 	-- Treat Icons.lua as data. Only accept literal names and numeric asset IDs.
@@ -269,6 +294,34 @@ x-octagon:10747384037 x-square:10747384217 zoom-in:10747384552 zoom-out:10747384
 	for Name, ID in Catalog:gmatch("([%w%-]+):(%d+)") do
 		if not Icons[Name] then Icons[Name] = "rbxassetid://" .. ID end
 	end
+
+	-- Preload once per library, before even the intro can appear. Keep the
+	-- temporary labels off-screen and limit their number on smaller devices.
+	AwaitStartup(15, function()
+		local Provider = game:GetService("ContentProvider")
+		local Seen, Batch = {}, {}
+		local function Flush()
+			if #Batch == 0 then return end
+			pcall(function() Provider:PreloadAsync(Batch) end)
+			for _, Image in ipairs(Batch) do Image:Destroy() end
+			table.clear(Batch)
+		end
+		local function Queue(Asset)
+			if not Asset or Seen[Asset] then return end
+			Seen[Asset] = true
+			local Image = Instance.new("ImageLabel")
+			Image.Image = Asset
+			table.insert(Batch, Image)
+			if #Batch == 64 then Flush() end
+		end
+		-- Put controls and common navigation and status icons in the first batch.
+		for _, Asset in pairs(OrionImages) do Queue(Asset) end
+		for _, Name in ipairs({"home", "settings", "search", "user", "star", "bell", "bell-off", "check", "box"}) do
+			Queue(Icons[Name])
+		end
+		for _, Asset in pairs(Icons) do Queue(Asset) end
+		Flush()
+	end)
 end
 
 local function GetIcon(Name)
@@ -989,9 +1042,9 @@ end
 CreateElement("ScrollFrame", function(Color, Width)
 	local ScrollFrame = Create("ScrollingFrame", {
 		BackgroundTransparency = 1,
-		MidImage = "rbxassetid://7445543667",
-		BottomImage = "rbxassetid://7445543667",
-		TopImage = "rbxassetid://7445543667",
+		MidImage = OrionImages.ScrollBar,
+		BottomImage = OrionImages.ScrollBar,
+		TopImage = OrionImages.ScrollBar,
 		ScrollBarImageColor3 = Color,
 		BorderSizePixel = 0,
 		ScrollBarThickness = Width,
@@ -1060,7 +1113,7 @@ function OrionLib:MakeNotification(NotificationConfig)
 		NotificationConfig = NotificationConfig or {}
 		NotificationConfig.Name = NotificationConfig.Name or "Notification"
 		NotificationConfig.Content = NotificationConfig.Content or "Test"
-		NotificationConfig.Image = NotificationConfig.Image or "rbxassetid://4384403532"
+		NotificationConfig.Image = NotificationConfig.Image or OrionImages.Notification
 		NotificationConfig.Time = NotificationConfig.Time or 15
 
 		local NotificationParent = SetProps(MakeElement("TFrame"), {
@@ -3552,7 +3605,7 @@ local function ManageWindow(Record, Config, Title, Drag, Sidebar, Line, Viewport
 			for V in pairs(Record.Views) do V:CheckVisible() end
 		end
 		Grip.Visible = false
-		Mini.Ico.Image = Value and "rbxassetid://7072720870" or "rbxassetid://7072719338"
+		Mini.Ico.Image = Value and OrionImages.Restore or OrionImages.Minimize
 		Search.Minimize(Value)
 	end
 	function Handle:Minimize()
@@ -5505,8 +5558,8 @@ function OrionLib:MakeWindow(WindowConfig)
 	WindowConfig.IntroText = WindowConfig.IntroText or "Orion Library"
 	WindowConfig.CloseCallback = WindowConfig.CloseCallback or function() end
 	WindowConfig.ShowIcon = WindowConfig.ShowIcon or false
-	WindowConfig.Icon = WindowConfig.Icon or "rbxassetid://8834748103"
-	WindowConfig.IntroIcon = WindowConfig.IntroIcon or "rbxassetid://8834748103"
+	WindowConfig.Icon = WindowConfig.Icon or OrionImages.Window
+	WindowConfig.IntroIcon = WindowConfig.IntroIcon or OrionImages.Window
 	local Record = ConfigureWindow(Id, WindowConfig)
 	local TabFunction = Record.Handle
 
@@ -5536,7 +5589,7 @@ function OrionLib:MakeWindow(WindowConfig)
 		Position = UDim2.new(0.5, 0, 0, 0),
 		BackgroundTransparency = 1
 	}), {
-		AddThemeObject(SetProps(MakeElement("Image", "rbxassetid://7072725342"), {
+		AddThemeObject(SetProps(MakeElement("Image", OrionImages.Close), {
 			Position = UDim2.new(0, 9, 0, 6),
 			Size = UDim2.new(0, 18, 0, 18)
 		}), "Text")
@@ -5546,7 +5599,7 @@ function OrionLib:MakeWindow(WindowConfig)
 		Size = UDim2.new(0.5, 0, 1, 0),
 		BackgroundTransparency = 1
 	}), {
-		AddThemeObject(SetProps(MakeElement("Image", "rbxassetid://7072719338"), {
+		AddThemeObject(SetProps(MakeElement("Image", OrionImages.Minimize), {
 			Position = UDim2.new(0, 9, 0, 6),
 			Size = UDim2.new(0, 18, 0, 18),
 			Name = "Ico"
@@ -5597,10 +5650,10 @@ function OrionLib:MakeWindow(WindowConfig)
 				Size = UDim2.new(0, 32, 0, 32),
 				Position = UDim2.new(0, 10, 0.5, 0)
 			}), {
-				SetProps(MakeElement("Image", "rbxthumb://type=AvatarHeadShot&id=".. LocalPlayer.UserId .."&w=420&h=420"), {
+				SetProps(MakeElement("Image", OrionImages.Headshot), {
 					Size = UDim2.new(1, 0, 1, 0)
 				}),
-				AddThemeObject(SetProps(MakeElement("Image", "rbxassetid://4031889928"), {
+				AddThemeObject(SetProps(MakeElement("Image", OrionImages.HeadshotMask), {
 					Size = UDim2.new(1, 0, 1, 0),
 				}), "Second"),
 				MakeElement("Corner", 1)
@@ -5869,7 +5922,7 @@ function OrionLib:MakeWindow(WindowConfig)
 				ButtonConfig = ButtonConfig or {}
 				ButtonConfig.Name = ButtonConfig.Name or "Button"
 				ButtonConfig.Callback = ButtonConfig.Callback or function() end
-				ButtonConfig.Icon = ButtonConfig.Icon or "rbxassetid://3944703587"
+				ButtonConfig.Icon = ButtonConfig.Icon or OrionImages.Button
 
 				local Button = {}
 				local Sia = SiaElement("button", ButtonConfig.Name, SiaTab, SiaSection)
@@ -5950,7 +6003,7 @@ function OrionLib:MakeWindow(WindowConfig)
 						Name = "Stroke",
 						Transparency = 0.5
 					}),
-					SetProps(MakeElement("Image", "rbxassetid://3944680095"), {
+					SetProps(MakeElement("Image", OrionImages.Check), {
 						Size = UDim2.new(0, 20, 0, 20),
 						AnchorPoint = Vector2.new(0.5, 0.5),
 						Position = UDim2.new(0.5, 0, 0.5, 0),
@@ -6183,7 +6236,7 @@ function OrionLib:MakeWindow(WindowConfig)
 							Font = Enum.Font.GothamBold,
 							Name = "Content"
 						}), "Text"),
-						AddThemeObject(SetProps(MakeElement("Image", "rbxassetid://7072706796"), {
+						AddThemeObject(SetProps(MakeElement("Image", OrionImages.Dropdown), {
 							Size = UDim2.new(0, 20, 0, 20),
 							AnchorPoint = Vector2.new(0, 0.5),
 							Position = UDim2.new(1, -30, 0.5, 0),
@@ -6593,7 +6646,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					ScaleType = Enum.ScaleType.Fit,
 					AnchorPoint = Vector2.new(0.5, 0.5),
 					BackgroundTransparency = 1,
-					Image = "http://www.roblox.com/asset/?id=4805639000"
+					Image = OrionImages.ColorCursor
 				})
 
 				local HueSelection = Create("ImageLabel", {
@@ -6602,13 +6655,13 @@ function OrionLib:MakeWindow(WindowConfig)
 					ScaleType = Enum.ScaleType.Fit,
 					AnchorPoint = Vector2.new(0.5, 0.5),
 					BackgroundTransparency = 1,
-					Image = "http://www.roblox.com/asset/?id=4805639000"
+					Image = OrionImages.ColorCursor
 				})
 
 				local Color = Create("ImageLabel", {
 					Size = UDim2.new(1, -25, 1, 0),
 					Visible = false,
-					Image = "rbxassetid://4155801252"
+					Image = OrionImages.ColorMap
 				}, {
 					Create("UICorner", {CornerRadius = UDim.new(0, 5)}),
 					ColorSelection
@@ -6819,7 +6872,7 @@ function OrionLib:MakeWindow(WindowConfig)
 				Size = UDim2.new(1, 0, 1, 0),
 				Parent = nil -- the Premium message has never been shown, so it stays hidden
 			}), {
-				AddThemeObject(SetProps(MakeElement("Image", "rbxassetid://3610239960"), {
+				AddThemeObject(SetProps(MakeElement("Image", OrionImages.Locked), {
 					Size = UDim2.new(0, 18, 0, 18),
 					Position = UDim2.new(0, 15, 0, 15),
 					ImageTransparency = 0.4
@@ -6829,7 +6882,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					Position = UDim2.new(0, 38, 0, 18),
 					TextTransparency = 0.4
 				}), "Text"),
-				AddThemeObject(SetProps(MakeElement("Image", "rbxassetid://4483345875"), {
+				AddThemeObject(SetProps(MakeElement("Image", OrionImages.Premium), {
 					Size = UDim2.new(0, 56, 0, 56),
 					Position = UDim2.new(0, 84, 0, 110),
 				}), "Text"),

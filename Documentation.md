@@ -69,7 +69,9 @@ Tap the slider near the right edge. The label should change from **Volume 50%** 
 
 Orion loads the [Fluent icon list](https://raw.githubusercontent.com/dawid-scripts/Fluent/refs/heads/master/src/Icons.lua) before creating the interface. The HTTP-enabled loader waits up to three seconds for the list. Native Roblox clients use a bundled copy of all 818 names. The same copy covers unavailable requests and missing entries.
 
-Use `Icon = "lucide-home"` or `Icon = "home"` on a tab, window, button or viewport. Use `IntroIcon = "lucide-star"` for the opening logo and `Image = "lucide-bell"` for a notification. Existing asset IDs still work. Roblox loads the individual images as needed.
+Orion then preloads the full icon catalog, built-in controls and profile thumbnail before showing the first window. All windows share this step. Orion requests each image once in batches of up to 64. On a slow connection, the interface opens after 15 seconds of preloading and the remaining batches continue in the background.
+
+Use `Icon = "lucide-home"` or `Icon = "home"` on a tab, window, tag, button or viewport. Use `IntroIcon = "lucide-star"` for the opening logo and `Image = "lucide-bell"` for a notification. Custom asset IDs still work. Roblox fetches images outside the preload list when you first use them.
 
 ## Mobile controls
 
