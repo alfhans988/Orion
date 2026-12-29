@@ -37,7 +37,7 @@ Search opens the location and highlights the control. Tap the highlighted toggle
 - Check the [icon list](Icons.md). Try `Icon = "home"` or `Icon = "lucide-home"`.
 - For a window title, set `ShowIcon = true`. For the opening logo, use `IntroIcon` and enable the intro.
 - A collapsed tab with an empty icon shows its initial.
-- Orion [preloads the catalog](../Documentation.md#icons) before opening. If preloading takes longer than 15 seconds, the window opens while downloads continue. Custom images outside the catalog can also appear later.
+- The first window waits for the [full catalog](../Documentation.md#icons) to reach **100%**, even if downloads take longer than 15 seconds. A slow image can hold the count at the same number until Roblox finishes the request. Custom images outside the catalog load when first used.
 - **100%** means Orion finished processing the image requests. If the notification reports unavailable icons, check your connection and whether your experience can use the affected images.
 - The HTTP-enabled loader falls back to the bundled list after three seconds. Native clients use the bundled list directly.
 

@@ -33,7 +33,7 @@ local OrionImages = {
 local Icons = {}
 local PreloadIcons
 do
-	-- Let a slow request finish in the background without blocking startup indefinitely.
+	-- Only the optional catalog lookup has a deadline. The bundled list is always available.
 	local function AwaitStartup(Seconds, Request)
 		local Ready, Value, Finished
 		local function Finish(Result)
@@ -292,12 +292,19 @@ watch:10747376722 waves:10747376931 webcam:10747381992 wifi:10747382504 wifi-off
 wind:10747382750 wrap-text:10747383065 wrench:10747383470 x:10747384394 x-circle:10747383819
 x-octagon:10747384037 x-square:10747384217 zoom-in:10747384552 zoom-out:10747384679
 ]]
+	local FallbackImages = {}
 	for Name, ID in Catalog:gmatch("([%w%-]+):(%d+)") do
-		if not Icons[Name] then Icons[Name] = "rbxassetid://" .. ID end
+		local Asset = "rbxassetid://" .. ID
+		if Icons[Name] and Icons[Name] ~= Asset then
+			-- Keep both assets in the preload list when Fluent changes a name's ID.
+			table.insert(FallbackImages, Asset)
+		else
+			Icons[Name] = Asset
+		end
 	end
 
-	-- Count unique images before the first request, including live catalog changes.
-	local function LoadImages(Update)
+	-- Load the entire catalog independently of which windows or tools will use it.
+	PreloadIcons = function(Update)
 		local Seen, Assets = {}, {}
 		local function Queue(Asset)
 			if not Asset or Seen[Asset] then return end
@@ -310,9 +317,11 @@ x-octagon:10747384037 x-square:10747384217 zoom-in:10747384552 zoom-out:10747384
 			Queue(Icons[Name])
 		end
 		for _, Asset in pairs(Icons) do Queue(Asset) end
+		for _, Asset in ipairs(FallbackImages) do Queue(Asset) end
 
 		local Provider = game:GetService("ContentProvider")
 		local Failed, Total = 0, #Assets
+		Update(0, Total)
 		for First = 1, Total, 64 do
 			local Last = math.min(First + 63, Total)
 			local Batch, Reported, Count = {}, {}, 0
@@ -336,14 +345,6 @@ x-octagon:10747384037 x-square:10747384217 zoom-in:10747384552 zoom-out:10747384
 			Update(Last, Total)
 		end
 		return Failed
-	end
-
-	-- The notification remains live if preloading outlasts the startup wait.
-	PreloadIcons = function(Update, Complete)
-		AwaitStartup(15, function()
-			local OK, Failed = pcall(LoadImages, Update)
-			Complete(OK, Failed)
-		end)
 	end
 end
 
@@ -1143,8 +1144,9 @@ do
 	local Title = SetProps(MakeElement("Label", "Loading icons", 15), {
 		Name = "Title", Parent = Card, Font = Enum.Font.GothamBold,
 		Position = UDim2.fromOffset(12, 10), Size = UDim2.new(1, -80, 0, 20),
-		TextTruncate = Enum.TextTruncate.AtEnd
+		TextScaled = true, TextTruncate = Enum.TextTruncate.AtEnd
 	})
+	Create("UITextSizeConstraint", {Parent = Title, MinTextSize = 10, MaxTextSize = 15})
 	local Percent = SetProps(MakeElement("Label", "0%", 14), {
 		Name = "Percent", Parent = Card, Font = Enum.Font.GothamSemibold,
 		Position = UDim2.new(1, -64, 0, 10), Size = UDim2.fromOffset(52, 20),
@@ -1178,38 +1180,50 @@ do
 			Exit:Play()
 		end)
 	end
-	local function Advance(Value, OnReached)
+	local function Advance(Value)
 		if not Slot.Parent or Value <= Target then return end
 		Target = Value
 		if Motion then Motion:Cancel() end
 		Motion = TweenService:Create(Progress, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Value = Target})
-		if OnReached then
-			Motion.Completed:Once(function(State)
-				if State == Enum.PlaybackState.Completed and Slot.Parent then OnReached() end
-			end)
-		end
 		Motion:Play()
 	end
-	local function Update(Count, Total)
+	local Count, Total, Pending = 0, 0, false
+	local function DrawCount()
+		Pending = false
+		if not Slot.Parent or Target == 100 then return end
+		Title.Text = string.format("Loading icons  %d/%d", Count, Total)
 		if Count < Total then Advance(math.floor(100 * Count / Total)) end
 	end
+	local function Update(Processed, Size)
+		Count, Total = Processed, Size
+		-- Cached images often finish together. Draw only the latest count in a burst.
+		if not Pending then
+			Pending = true
+			task.defer(DrawCount)
+		end
+	end
+
+	-- Keep the first window behind the loading notice until every batch has settled.
 	local function Complete(OK, Failed)
 		if not Slot.Parent then return end
 		if not OK then
+			Target = 100
 			Title.Text = "Icon loading interrupted"
 			Dismiss(2.5)
 			return
 		end
-		Advance(100, function()
-			if Failed == 0 then
-				Title.Text = "Icons loaded"
-			else
-				Title.Text = Failed == 1 and "1 icon unavailable" or Failed .. " icons unavailable"
-			end
-			Dismiss(Failed == 0 and 1.3 or 2.5)
-		end)
+		DrawCount()
+		Advance(100)
+		if Motion.PlaybackState == Enum.PlaybackState.Playing then Motion.Completed:Wait() end
+		if not Slot.Parent then return end
+		if Failed == 0 then
+			Title.Text = Total .. " images loaded"
+		else
+			Title.Text = Failed == 1 and "1 icon unavailable" or Failed .. " icons unavailable"
+		end
+		Dismiss(Failed == 0 and 1.3 or 2.5)
 	end
-	PreloadIcons(Update, Complete)
+	Complete(pcall(PreloadIcons, Update))
 end
 
 function OrionLib:MakeNotification(NotificationConfig)

@@ -69,9 +69,9 @@ Tap the slider near the right edge. The label should change from **Volume 50%** 
 
 Orion loads the [Fluent icon list](https://raw.githubusercontent.com/dawid-scripts/Fluent/refs/heads/master/src/Icons.lua) before creating the interface. The HTTP-enabled loader waits up to three seconds for the list. Native Roblox clients use a bundled copy of all 818 names. The same copy covers unavailable requests and missing entries.
 
-Orion then preloads the full icon catalog, built-in controls and profile thumbnail. It requests each image once in batches of up to 64. All windows share this step.
+Orion preloads all 818 bundled icons, any additional images from the live catalog, the built-in controls and the profile thumbnail. This includes icons your script never uses. Each distinct image is requested once in batches of up to 64. All windows share this step.
 
-The **Loading icons** notification in the lower-right corner shows a progress bar and the percentage of image requests processed. It starts at **0%** and closes automatically after **100%**. If any images were unavailable, the notification shows how many. On a slow connection, the first window opens after 15 seconds of preloading and the notification keeps updating in the background.
+The **Loading icons** notification shows the processed count, total image count and progress from **0%** to **100%**. Only this notification is visible while images load. The intro and first window wait until every request has finished, even on slow connections. If Roblox reports an image as failed or timed out, Orion counts the request as finished and reports how many images were unavailable. The notification closes automatically.
 
 Use `Icon = "lucide-home"` or `Icon = "home"` on a tab, window, tag, button or viewport. Use `IntroIcon = "lucide-star"` for the opening logo and `Image = "lucide-bell"` for a notification. Custom asset IDs still work. Roblox fetches images outside the preload list when you first use them.
 
